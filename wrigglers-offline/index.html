@@ -1103,38 +1103,60 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
     }
   }
 
+  function powerupColor(type) {
+    var d = E.POWERUPS[type];
+    return d && d.color ? d.color : '#FFFFFF';
+  }
+
+  // One fixed silhouette per pickup, used both on the floor and on a wriggler.
+  function drawPowerupShape(g, type, x, y, size, color, angle) {
+    g.save();
+    g.translate(x, y);
+    if (angle) g.rotate(angle);
+    g.scale(size, size);
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    if (type === 'helmet') {
+      g.fillStyle = color; g.strokeStyle = 'rgba(0,0,0,.38)'; g.lineWidth = 0.12;
+      g.beginPath();
+      g.moveTo(0, -1); g.lineTo(0.82, -0.55); g.lineTo(0.82, 0.12);
+      g.quadraticCurveTo(0.82, 0.78, 0, 1); g.quadraticCurveTo(-0.82, 0.78, -0.82, 0.12);
+      g.lineTo(-0.82, -0.55); g.closePath(); g.fill(); g.stroke();
+      g.strokeStyle = 'rgba(42,27,5,.85)'; g.lineWidth = 0.13;
+      g.beginPath(); g.moveTo(-0.45, -0.18); g.quadraticCurveTo(0, 0.18, 0.45, -0.18); g.stroke();
+    } else if (type === 'bomb') {
+      g.fillStyle = color; g.strokeStyle = 'rgba(0,0,0,.38)'; g.lineWidth = 0.12;
+      g.beginPath(); g.arc(0, 0.18, 0.72, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.strokeStyle = color; g.lineWidth = 0.16;
+      g.beginPath(); g.moveTo(0.32, -0.42); g.quadraticCurveTo(0.7, -0.98, 1.0, -1.08); g.stroke();
+      g.fillStyle = '#FFF3A6'; g.beginPath(); g.arc(1.0, -1.08, 0.18, 0, Math.PI * 2); g.fill();
+    } else {
+      g.rotate(-0.55);
+      g.fillStyle = color; g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 0.12;
+      g.beginPath();
+      g.moveTo(-0.9, -0.45); g.lineTo(0.35, -0.45);
+      g.arc(0.35, 0, 0.45, -Math.PI / 2, Math.PI / 2);
+      g.lineTo(-0.9, 0.45);
+      g.arc(-0.9, 0, 0.45, Math.PI / 2, -Math.PI / 2, true);
+      g.closePath(); g.fill(); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 0.12;
+      g.beginPath(); g.moveTo(-0.22, -0.42); g.lineTo(-0.22, 0.42); g.stroke();
+    }
+    g.restore();
+  }
+
   function drawPowerups(g, x0, x1, y0, y1, now) {
     for (var i = 0; i < S.powerups.length; i++) {
       var p = S.powerups[i];
       if (p.x < x0 - 30 || p.x > x1 + 30 || p.y < y0 - 30 || p.y > y1 + 30) continue;
       var def = E.POWERUPS[p.type];
       if (!def) continue;
-      var pulse = 1 + 0.08 * Math.sin(now / 260 + p.a);
-      g.globalAlpha = 0.22; g.fillStyle = def.color;
-      g.beginPath(); g.arc(p.x, p.y, 20 * pulse, 0, Math.PI * 2); g.fill();
-      g.globalAlpha = 1; g.beginPath(); g.arc(p.x, p.y, 10, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = 'rgba(255,255,255,.95)'; g.fillStyle = '#FFFFFF'; g.lineWidth = 2;
-      if (p.type === 'helmet') {
-        g.beginPath(); g.moveTo(p.x, p.y - 7); g.lineTo(p.x + 5, p.y - 4); g.lineTo(p.x + 5, p.y + 1);
-        g.quadraticCurveTo(p.x + 5, p.y + 6, p.x, p.y + 8); g.quadraticCurveTo(p.x - 5, p.y + 6, p.x - 5, p.y + 1);
-        g.lineTo(p.x - 5, p.y - 4); g.closePath(); g.stroke();
-      } else if (p.type === 'bomb') {
-        g.fillStyle = '#2A0B12'; g.beginPath(); g.arc(p.x, p.y + 1, 5.5, 0, Math.PI * 2); g.fill();
-        g.beginPath(); g.moveTo(p.x + 3, p.y - 4); g.quadraticCurveTo(p.x + 7, p.y - 8, p.x + 2, p.y - 10); g.stroke();
-        g.fillStyle = '#FFF3A6'; g.beginPath(); g.arc(p.x + 2, p.y - 10, 2, 0, Math.PI * 2); g.fill();
-      } else if (p.type === 'pill') {
-        g.save(); g.translate(p.x, p.y); g.rotate(-0.6);
-        g.beginPath();
-        if (g.roundRect) g.roundRect(-7, -4, 14, 8, 4); else g.rect(-7, -4, 14, 8);
-        g.fill(); g.restore();
-      } else {
-        g.beginPath(); g.moveTo(p.x, p.y - 7); g.lineTo(p.x + 7, p.y); g.lineTo(p.x, p.y + 7); g.lineTo(p.x - 7, p.y); g.closePath(); g.stroke();
-      }
+      var col = powerupColor(p.type), pulse = 1 + 0.08 * Math.sin(now / 260 + p.a);
+      g.globalAlpha = 0.16; g.fillStyle = col;
+      g.beginPath(); g.arc(p.x, p.y, 19 * pulse, 0, Math.PI * 2); g.fill();
       // blink before it fades away
-      if (p.t < 180 && Math.floor(p.t / 10) % 2 === 0) {
-        g.globalAlpha = 0.35; g.fillStyle = P.out;
-        g.beginPath(); g.arc(p.x, p.y, 12, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
-      }
+      g.globalAlpha = p.t < 180 && Math.floor(p.t / 10) % 2 === 0 ? 0.35 : 1;
+      drawPowerupShape(g, p.type, p.x, p.y, 12 * pulse, col, 0);
+      g.globalAlpha = 1;
     }
   }
 
@@ -1180,6 +1202,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
     var ca = Math.cos(s.ang), sa = Math.sin(s.ang), er = r * 0.38;
     g.fillStyle = col; g.beginPath(); g.arc(hx, hy, r * 1.08, 0, Math.PI * 2); g.fill();
     if (hollow) { g.strokeStyle = '#000000'; g.lineWidth = 4; g.stroke(); }
+    // a helmet is a mask over the front of the head, in its own fixed colour
+    if (s.helmet) {
+      g.globalAlpha = baseA;
+      g.fillStyle = powerupColor('helmet');
+      g.beginPath();
+      g.arc(hx, hy, r * 1.12, s.ang - Math.PI / 2, s.ang + Math.PI / 2);
+      g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; g.stroke();
+      g.globalAlpha = baseA;
+    }
     g.fillStyle = '#FFFFFF'; g.beginPath();
     var ex1 = hx + ca * r * 0.35 - sa * r * 0.5, ey1 = hy + sa * r * 0.35 + ca * r * 0.5, ex2 = hx + ca * r * 0.35 + sa * r * 0.5, ey2 = hy + sa * r * 0.35 - ca * r * 0.5;
     g.moveTo(ex1 + er, ey1); g.arc(ex1, ey1, er, 0, Math.PI * 2); g.moveTo(ex2 + er, ey2); g.arc(ex2, ey2, er, 0, Math.PI * 2); g.fill();
@@ -1187,9 +1219,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
     var pr = er * 0.55, pd = er * 0.4;
     g.moveTo(ex1 + ca * pd + pr, ey1 + sa * pd); g.arc(ex1 + ca * pd, ey1 + sa * pd, pr, 0, Math.PI * 2);
     g.moveTo(ex2 + ca * pd + pr, ey2 + sa * pd); g.arc(ex2 + ca * pd, ey2 + sa * pd, pr, 0, Math.PI * 2); g.fill();
-    if (s.helmet) {
-      g.globalAlpha = baseA; g.strokeStyle = '#FFD24F'; g.lineWidth = 3;
-      g.beginPath(); g.arc(hx, hy, r * 1.55, 0, Math.PI * 2); g.stroke();
+    // other pickups ride on the tail section, scaled to the body
+    var tailPerks = [];
+    if (s.bomb || s.fuse > 0) tailPerks.push('bomb');
+    if (s.invisible > 0) tailPerks.push('pill');
+    if (tailPerks.length && n >= 4) {
+      var tx = p[n - 2], ty = p[n - 1], ttx = p[n - 4], tty = p[n - 3];
+      var ta = Math.atan2(ty - tty, tx - ttx);
+      g.globalAlpha = baseA;
+      for (var ti = 0; ti < tailPerks.length; ti++) {
+        var off = ti * r * 2.2;
+        drawPowerupShape(g, tailPerks[ti], tx - Math.cos(ta) * off, ty - Math.sin(ta) * off, r * 0.95, powerupColor(tailPerks[ti]), ta);
+      }
     }
     g.globalAlpha = 1;
   }
