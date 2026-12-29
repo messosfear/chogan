@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#FBF6EF">
-<title>مارها — چوگان</title>
+<title>Wrigglers — Chogan</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="lib/chogan.css">
 <script src="lib/early.js"></script>
@@ -23,12 +23,23 @@
   }
   .wg-boost.is-on { background: var(--game); border-color: #fff; color: var(--on-game, #fff); }
   .wg-boost .ch-icon { pointer-events: none; }
+  .wg-bomb {
+    position: absolute; right: 92px; bottom: 14px; width: 58px; height: 58px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.35); background: rgba(255,255,255,.1); color: #fff;
+    display: none; align-items: center; justify-content: center; touch-action: none; cursor: pointer; padding: 0;
+  }
+  .wg-bomb.is-visible { display: flex; }
+  .wg-bomb.is-fuse { background: rgba(255,59,92,.3); border-color: #fff; animation: wg-fuse .3s steps(2, end) infinite; }
+  .wg-bomb .ch-icon { pointer-events: none; }
+  @keyframes wg-fuse { 50% { opacity: .3; } }
   .wg-gear .ch-icon { pointer-events: none; }
   .wg-note { margin-top: var(--s-2); font-size: var(--fs-sm); }
   /* the light arena (#740): the boost button's white ring would vanish on the pale floor */
   .wg-box.wg-light { background: #DDD2BF; }
   .wg-light .wg-boost { border-color: rgba(58,42,24,.4); background: rgba(58,42,24,.08); color: #3A2A18; }
   .wg-light .wg-boost.is-on { background: var(--game); border-color: #fff; color: var(--on-game, #fff); }
+  .wg-light .wg-bomb { border-color: rgba(58,42,24,.4); background: rgba(58,42,24,.08); color: #3A2A18; }
+  .wg-light .wg-bomb.is-fuse { background: rgba(200,30,63,.22); border-color: #fff; color: #fff; }
   /* on a phone on its side the top row would take a third of the height: it floats
      over the top of the arena instead, between the length and the edge */
   @media (max-height: 520px) {
@@ -72,6 +83,18 @@ function WrigglersEngineFactory() {
   // a cap on body points for all snakes together: the grid is sized for it
   var MAXTOT = 4096;
 
+  // Powerups: pickups that appear in the arena in place of food. POWERUPS is the public
+  // registry; adding one is definePowerup({ id, weight, canSpawn, canPickup, onPickup }).
+  var POWERUP_CAP = 6, POWERUP_LIFE = 60 * 45, FUSE = 120, INVISIBLE = 60 * 5, GRACE = 24;
+  var POWERUPS = {}, POWERUP_LIST = [];
+  function definePowerup(def) {
+    if (!def || !def.id || POWERUPS[def.id]) return null;
+    if (def.weight === undefined) def.weight = 1;
+    POWERUPS[def.id] = def;
+    POWERUP_LIST.push(def);
+    return def;
+  }
+
   // The spatial grid: 48-unit cells over the arena. Bodies and food are put in it once
   // a step as linked lists in typed arrays, so a head only looks at the 3×3 cells
   // around it instead of every segment in the arena.
@@ -97,13 +120,36 @@ function WrigglersEngineFactory() {
   function radius(len) { return 7 + M.min(9, M.sqrt(len) * 0.5); }
   function wrap(a) { while (a > M.PI) a -= 2 * M.PI; while (a <= -M.PI) a += 2 * M.PI; return a; }
 
+  // The three built-in pickups. A new one only needs a definition here: the spawn,
+  // pickup and bot-seeking code below is generic.
+  definePowerup({
+    id: 'helmet', label: 'Helmet', color: '#FFD24F', weight: 3,
+    canPickup: function (s) { return !s.helmet; },
+    onPickup: function (S, s, ev) { s.helmet = 1; ev.push('power'); }
+  });
+  definePowerup({
+    id: 'bomb', label: 'Bomb', color: '#FF6B6B', weight: 2,
+    canPickup: function (s) { return !s.bomb && !s.fuse; },
+    onPickup: function (S, s, ev) { s.bomb = 1; ev.push('power'); }
+  });
+  definePowerup({
+    id: 'pill', label: 'Invisible', color: '#B98CFF', weight: 0.6,
+    canSpawn: function (S) {
+      for (var i = 0; i < S.snakes.length; i++) if (S.snakes[i].alive && S.snakes[i].len > 500) return true;
+      return false;
+    },
+    canPickup: function (s) { return s.invisible <= 0; },
+    onPickup: function (S, s, ev) { s.invisible = INVISIBLE; ev.push('power'); }
+  });
+
   function makeSnake(S, x, y, ang, len, bot) {
     var n = segs(len), pts = [];
     for (var i = 0; i < n; i++) pts.push(x - M.cos(ang) * SP * i, y - M.sin(ang) * SP * i);
     return {
       id: S.nextId++, bot: bot, pts: pts, ang: ang, len: len, boost: false, alive: true,
       col: bot ? M.floor(rnd(S) * COLOURS) : -1, wander: ang, kills: 0, drop: 0, wait: 0,
-      ctl: { aim: ang, turn: 0, boost: false }
+      helmet: 0, bomb: 0, fuse: 0, invisible: 0, grace: 0,
+      ctl: { aim: ang, turn: 0, boost: false, useBomb: false }
     };
   }
 
@@ -117,6 +163,60 @@ function WrigglersEngineFactory() {
   function spawnPellet(S) {
     var r = (R - 30) * M.sqrt(rnd(S)), a = rnd(S) * 2 * M.PI;
     addFood(S, M.cos(a) * r, M.sin(a) * r, 1 + M.floor(rnd(S) * 3) * 0.5, 0);
+  }
+
+  function powerupWeight(def, S) { return typeof def.weight === 'function' ? def.weight(S) : def.weight; }
+  function canSpawnType(def, S) { return !def.canSpawn || def.canSpawn(S); }
+  function pickPowerupType(S) {
+    var i, def, w, total = 0;
+    for (i = 0; i < POWERUP_LIST.length; i++) {
+      def = POWERUP_LIST[i];
+      if (!canSpawnType(def, S)) continue;
+      w = powerupWeight(def, S);
+      if (w > 0) total += w;
+    }
+    if (!total) return null;
+    var r = rnd(S) * total;
+    for (i = 0; i < POWERUP_LIST.length; i++) {
+      def = POWERUP_LIST[i];
+      if (!canSpawnType(def, S)) continue;
+      w = powerupWeight(def, S);
+      if (w <= 0) continue;
+      r -= w;
+      if (r <= 0) return def;
+    }
+    return null;
+  }
+  function freeSpot(S) {
+    for (var t = 0; t < 24; t++) {
+      var r = (R - 60) * M.sqrt(rnd(S)), a = rnd(S) * 2 * M.PI, x = M.cos(a) * r, y = M.sin(a) * r;
+      if (!bodyNear(x, y, 40, -1)) return { x: x, y: y };
+    }
+    return null;
+  }
+  function spawnPowerup(S, type, x, y) {
+    if (!S || !S.powerups || S.powerups.length >= POWERUP_CAP) return null;
+    var def = type ? (Object.prototype.hasOwnProperty.call(POWERUPS, type) ? POWERUPS[type] : null) : pickPowerupType(S);
+    if (!def) return null;
+    if (x === undefined || y === undefined) {
+      var p = freeSpot(S);
+      if (!p) return null;
+      x = p.x; y = p.y;
+    }
+    var pu = { type: def.id, x: x, y: y, t: POWERUP_LIFE, a: rnd(S) * M.PI * 2 };
+    S.powerups.push(pu);
+    return pu;
+  }
+  function powerupInterval(S) {
+    // the longer a run lasts the shorter the wait, with some jitter
+    var secs = M.max(3.5, 13 - (S.t / 60) * 0.12);
+    return M.round(60 * secs * (0.75 + rnd(S) * 0.5));
+  }
+  function maybeSpawnPowerup(S) {
+    if (S.t < S.puNext) return;
+    S.puNext = S.t + powerupInterval(S);
+    if (S.powerups.length >= POWERUP_CAP) return;
+    spawnPowerup(S, null);
   }
 
   // A bot comes in well away from the player and from other heads, so nobody is
@@ -139,11 +239,12 @@ function WrigglersEngineFactory() {
 
   function newGame(seed, level) {
     var lv = LEVELS[level] ? level : 'medium';
-    var S = { v: 1, rs: seed >>> 0, level: lv, t: 0, snakes: [], food: [], nextId: 0, over: false, peak: MIN, kills: 0, baseFood: 0 };
+    var S = { v: 1, rs: seed >>> 0, level: lv, t: 0, snakes: [], food: [], nextId: 0, over: false, peak: MIN, kills: 0, baseFood: 0, powerups: [], blasts: [], puNext: 0 };
     S.snakes.push(makeSnake(S, 0, 0, -M.PI / 2, MIN, false));
     for (var i = 0; i < FOOD_N; i++) spawnPellet(S);
     for (var b = 0; b < LEVELS[lv].bots; b++) S.snakes.push(spawnBot(S));
     buildBodies(S);
+    S.puNext = M.round(60 * (6 + rnd(S) * 5));
     return S;
   }
 
@@ -154,7 +255,8 @@ function WrigglersEngineFactory() {
     var n = 0;
     for (var s = 0; s < S.snakes.length; s++) {
       var sn = S.snakes[s];
-      if (!sn.alive) continue;
+      // an invisible snake is in nobody's collision grid, including its own body check
+      if (!sn.alive || sn.invisible > 0) continue;
       var p = sn.pts, r = radius(sn.len);
       for (var i = 0; i < p.length && n < MAXTOT; i += 2) {
         var c = cellX(p[i + 1]) * GN + cellX(p[i]);
@@ -203,24 +305,41 @@ function WrigglersEngineFactory() {
     // a drifting heading when nothing better turns up
     s.wander = wrap(s.wander + (rnd(S) - 0.5) * 0.9);
     var aim = s.wander;
-    // the best food nearby, by value over distance
-    var best = -1, bs = 0, sense = P.sense, cx = cellX(hx), cy = cellX(hy), span = M.ceil(sense / CELL);
-    for (var gy = M.max(0, cy - span); gy <= M.min(GN - 1, cy + span); gy++) {
-      for (var gx = M.max(0, cx - span); gx <= M.min(GN - 1, cx + span); gx++) {
-        for (var j = fHead[gy * GN + gx]; j >= 0; j = fNext[j]) {
-          var f = S.food[j], dx = f.x - hx, dy = f.y - hy, d = M.sqrt(dx * dx + dy * dy);
-          if (d > sense) continue;
-          // food behind the head is worth less: turning round costs time
-          var behind = (dx * M.cos(s.ang) + dy * M.sin(s.ang)) < 0 ? 0.4 : 1;
-          var sc = f.v * behind / (d + 30);
-          if (sc > bs) { bs = sc; best = j; }
+    // the best food or pickup nearby, by value over distance; an invisible snake
+    // cannot eat or pick anything up, so it only drifts
+    var best = -1, bestKind = 0, bs = 0, sense = P.sense, hungry = s.invisible <= 0;
+    var cx = cellX(hx), cy = cellX(hy), span = M.ceil(sense / CELL);
+    if (hungry) {
+      for (var gy = M.max(0, cy - span); gy <= M.min(GN - 1, cy + span); gy++) {
+        for (var gx = M.max(0, cx - span); gx <= M.min(GN - 1, cx + span); gx++) {
+          for (var j = fHead[gy * GN + gx]; j >= 0; j = fNext[j]) {
+            var f = S.food[j], dx = f.x - hx, dy = f.y - hy, d = M.sqrt(dx * dx + dy * dy);
+            if (d > sense) continue;
+            // food behind the head is worth less: turning round costs time
+            var behind = (dx * M.cos(s.ang) + dy * M.sin(s.ang)) < 0 ? 0.4 : 1;
+            var sc = f.v * behind / (d + 30);
+            if (sc > bs) { bs = sc; best = j; bestKind = 0; }
+          }
         }
       }
+      // pickups are worth much more than a pellet
+      for (var pi = 0; pi < S.powerups.length; pi++) {
+        var pu = S.powerups[pi], pdef = POWERUPS[pu.type], pdx = pu.x - hx, pdy = pu.y - hy;
+        var pd = M.sqrt(pdx * pdx + pdy * pdy);
+        if (pd > sense || !pdef || (pdef.canPickup && !pdef.canPickup(s))) continue;
+        var pbehind = (pdx * M.cos(s.ang) + pdy * M.sin(s.ang)) < 0 ? 0.4 : 1;
+        var psc = 10 * pbehind / (pd + 30);
+        if (psc > bs) { bs = psc; best = pi; bestKind = 1; }
+      }
     }
-    if (best >= 0) { aim = M.atan2(S.food[best].y - hy, S.food[best].x - hx); s.wander = aim; }
+    if (best >= 0) {
+      var target = bestKind === 0 ? S.food[best] : S.powerups[best];
+      aim = M.atan2(target.y - hy, target.x - hx);
+      s.wander = aim;
+    }
     // hard bots go for the player: aim just ahead of its head to cut it off
     var pl = S.snakes[0];
-    if (P.hunt && pl.alive && s.len > 18) {
+    if (P.hunt && pl.alive && pl.invisible <= 0 && s.len > 18) {
       var px = pl.pts[0], py = pl.pts[1], pd = M.hypot(px - hx, py - hy);
       if (pd < 420) {
         var lead = 50 + pd * 0.45;
@@ -251,6 +370,17 @@ function WrigglersEngineFactory() {
       if (pick === null) ctl.boost = false;
     }
     ctl.aim = aim;
+    // a bomb is worth using when another wriggler is inside its blast radius
+    ctl.useBomb = false;
+    if (s.bomb && !s.fuse && s.invisible <= 0) {
+      var br = M.max(70, s.len * 0.5 + 30);
+      for (var bi = 0; bi < S.snakes.length; bi++) {
+        if (bi === si) continue;
+        var o = S.snakes[bi];
+        if (!o.alive || o.invisible > 0) continue;
+        if (M.hypot(o.pts[0] - hx, o.pts[1] - hy) <= br) { ctl.useBomb = true; break; }
+      }
+    }
   }
 
   /* ----------------------------------------------------------------- step */
@@ -295,20 +425,85 @@ function WrigglersEngineFactory() {
     if (p.length / 2 > n) p.length = n * 2;
   }
 
+  // A helmet is spent on one crash: turn round, step clear of what was hit, and
+  // ignore collisions for a moment so the bounce does not immediately repeat.
+  function bounce(S, s, hit) {
+    var p = s.pts, r = radius(s.len), lim = R - r - 1;
+    s.helmet = 0; s.grace = GRACE;
+    s.ang = wrap(s.ang + M.PI);
+    if (hit < 0) {
+      var d = M.hypot(p[0], p[1]) || 1;
+      if (d > lim) { p[0] *= lim / d; p[1] *= lim / d; }
+    } else {
+      p[0] += M.cos(s.ang) * (r + 14);
+      p[1] += M.sin(s.ang) * (r + 14);
+      var dd = M.hypot(p[0], p[1]);
+      if (dd > lim) { p[0] *= lim / dd; p[1] *= lim / dd; }
+    }
+  }
+
+  function startBomb(S, si) {
+    var s = S.snakes[si];
+    if (!s || !s.alive || !s.bomb || s.fuse > 0) return false;
+    s.bomb = 0; s.fuse = FUSE;
+    return true;
+  }
+
+  function explode(S, si, ev) {
+    var s = S.snakes[si];
+    if (!s.alive) return;
+    var cx = s.pts[0], cy = s.pts[1], rad = M.max(30, s.len * 0.5);
+    S.blasts.push({ x: cx, y: cy, r: rad, t: 24 });
+    ev.push('blast');
+    for (var j = 0; j < S.snakes.length; j++) {
+      if (j === si) continue;
+      var o = S.snakes[j];
+      // an invisible wriggler cannot be crashed into, not even by a bomb
+      if (!o.alive || o.invisible > 0) continue;
+      var hit = false;
+      for (var k = 0; k < o.pts.length; k += 2) {
+        var dx = o.pts[k] - cx, dy = o.pts[k + 1] - cy;
+        if (dx * dx + dy * dy < rad * rad) { hit = true; break; }
+      }
+      if (!hit) continue;
+      // a helmet also saves its wearer from a blast, and is used up doing so
+      if (o.helmet) {
+        o.helmet = 0; o.grace = GRACE;
+        var bx = o.pts[0] - cx, by = o.pts[1] - cy, bl = M.hypot(bx, by);
+        if (bl > 1) { o.pts[0] += bx / bl * 50; o.pts[1] += by / bl * 50; }
+        ev.push('helmet');
+        continue;
+      }
+      kill(S, j, ev);
+      if (si === 0) { S.kills++; S.snakes[0].kills++; ev.push('kill'); }
+    }
+    if (S.blasts.length > 12) S.blasts.splice(0, S.blasts.length - 12);
+  }
+
   // One fixed step. input steers the player: { aim: angle } (from a drag or the mouse),
-  // or { turn: -1..1 } (keys), plus { boost }. Returns events for sounds.
+  // or { turn: -1..1 } (keys), plus { boost } and { bomb }. Returns events for sounds.
   function step(S, input) {
     var ev = [], P = LEVELS[S.level], sn = S.snakes, i;
     S.t++;
     buildFood(S);
     if (gridOf !== S) buildBodies(S);
+    maybeSpawnPowerup(S);
+    // timers: a helmet bounce gives a short grace, invisibility runs out
+    for (i = 0; i < sn.length; i++) {
+      var tm = sn[i];
+      if (!tm.alive) continue;
+      if (tm.grace > 0) tm.grace--;
+      if (tm.invisible > 0 && --tm.invisible === 0) ev.push('visible');
+    }
     for (i = 1; i < sn.length; i++) if (sn[i].alive && (S.t + sn[i].id) % P.think === 0) think(S, i);
+    if (input && input.bomb && sn[0].alive) startBomb(S, 0);
+    for (i = 1; i < sn.length; i++) if (sn[i].alive && sn[i].ctl.useBomb && startBomb(S, i)) sn[i].ctl.useBomb = false;
     for (i = 0; i < sn.length; i++) if (sn[i].alive) move(S, sn[i], i === 0 ? input : sn[i].ctl);
-    // eating: a head swallows food within its radius and a little more
+    // eating: a visible head swallows food within its radius and a little more
     var eaten = false;
     for (i = 0; i < sn.length; i++) {
       var s = sn[i];
-      if (!s.alive) continue;
+      if (!s.alive || s.invisible > 0) continue;
       var hx = s.pts[0], hy = s.pts[1], reach = radius(s.len) + 9, cx = cellX(hx), cy = cellX(hy);
       for (var gy = M.max(0, cy - 1); gy <= M.min(GN - 1, cy + 1); gy++) {
         for (var gx = M.max(0, cx - 1); gx <= M.min(GN - 1, cx + 1); gx++) {
@@ -325,6 +520,24 @@ function WrigglersEngineFactory() {
       }
       fit(s);
     }
+    // pickups use the same reach; an invisible snake cannot take one
+    for (i = 0; i < sn.length; i++) {
+      var ps = sn[i];
+      if (!ps.alive || ps.invisible > 0) continue;
+      var phx = ps.pts[0], phy = ps.pts[1], preach = radius(ps.len) + 12;
+      for (var pj = 0; pj < S.powerups.length; pj++) {
+        var pu = S.powerups[pj];
+        if (pu.t <= 0) continue;
+        var pdx = pu.x - phx, pdy = pu.y - phy;
+        if (pdx * pdx + pdy * pdy >= preach * preach) continue;
+        var def = POWERUPS[pu.type];
+        if (!def || (def.canPickup && !def.canPickup(ps))) continue;
+        def.onPickup(S, ps, ev);
+        pu.t = 0;
+        if (i === 0) ev.push('pickup');
+        if (ps.invisible > 0) break;
+      }
+    }
     // food that was eaten or has faded goes; plain food grows back somewhere else
     var keep = [];
     for (i = 0; i < S.food.length; i++) {
@@ -334,29 +547,65 @@ function WrigglersEngineFactory() {
     }
     if (eaten || keep.length !== S.food.length) S.food = keep;
     while (S.baseFood < FOOD_N && S.food.length < FOOD_CAP) spawnPellet(S);
-    // collisions: the wall, and a head against any other snake's body
+    // unpicked powerups fade after a while
+    if (S.powerups.length) {
+      var pkeep = [];
+      for (i = 0; i < S.powerups.length; i++) if (S.powerups[i].t > 0) pkeep.push(S.powerups[i]);
+      if (pkeep.length !== S.powerups.length) S.powerups = pkeep;
+    }
+    // bombs detonate after their two-second fuse, before collisions
+    for (i = 0; i < sn.length; i++) {
+      var bm = sn[i];
+      if (!bm.alive || bm.fuse <= 0) continue;
+      if (--bm.fuse === 0) explode(S, i, ev);
+    }
+    if (S.blasts.length) {
+      var bkeep = [];
+      for (i = 0; i < S.blasts.length; i++) if (--S.blasts[i].t > 0) bkeep.push(S.blasts[i]);
+      S.blasts = bkeep;
+    }
+    // collisions: the wall, and a head against any other snake's body. An invisible
+    // snake has no body in the grid and skips body collisions, but the wall still hurts.
     buildBodies(S);
-    var dead = [];
+    var dead = [], ignore = {};
     for (i = 0; i < sn.length; i++) {
       var a = sn[i];
-      if (!a.alive) continue;
+      if (!a.alive || a.grace > 0) continue;
       var ra = radius(a.len), ax = a.pts[0], ay = a.pts[1];
-      if (M.hypot(ax, ay) + ra > R) { dead.push([i, -1]); continue; }
+      if (M.hypot(ax, ay) + ra > R) {
+        if (a.helmet) { bounce(S, a, -1); ev.push('helmet'); }
+        else dead.push([i, -1]);
+        continue;
+      }
+      if (a.invisible > 0) continue;
       var hit = -1, acx = cellX(ax), acy = cellX(ay);
       for (var yy = M.max(0, acy - 1); yy <= M.min(GN - 1, acy + 1) && hit < 0; yy++) {
         for (var xx = M.max(0, acx - 1); xx <= M.min(GN - 1, acx + 1) && hit < 0; xx++) {
           for (var q = bHead[yy * GN + xx]; q >= 0; q = bNext[q]) {
             if (bSnake[q] === i) continue;
+            if (ignore[i + ':' + bSnake[q]]) continue;
+            var os = sn[bSnake[q]];
+            if (!os || os.invisible > 0) continue;
             var ex = bX[q] - ax, ey = bY[q] - ay, lim = (ra + bR[q]) * 0.8;
             if (ex * ex + ey * ey < lim * lim) { hit = bSnake[q]; break; }
           }
         }
       }
-      if (hit >= 0) dead.push([i, hit]);
+      if (hit >= 0) {
+        if (a.helmet) {
+          bounce(S, a, hit);
+          ignore[i + ':' + hit] = ignore[hit + ':' + i] = true;
+          ev.push('helmet');
+        } else {
+          dead.push([i, hit]);
+        }
+      }
     }
     for (i = 0; i < dead.length; i++) {
       var who = dead[i][0], by = dead[i][1];
       if (!sn[who].alive) continue;
+      // a helmet bounce protects the other wriggler from this crash too
+      if (ignore[who + ':' + by] || sn[who].grace > 0) continue;
       kill(S, who, ev);
       // a bot that ran into the player's body is the player's catch
       if (by === 0 && who !== 0) { S.kills++; sn[0].kills++; ev.push('kill'); }
@@ -375,23 +624,26 @@ function WrigglersEngineFactory() {
   function r1(v) { return M.round(v * 10) / 10; }
   function snapshot(S) {
     return {
-      v: 1, rs: S.rs, level: S.level, t: S.t, over: S.over, nextId: S.nextId, peak: r1(S.peak), kills: S.kills, baseFood: S.baseFood,
+      v: 1, rs: S.rs, level: S.level, t: S.t, over: S.over, nextId: S.nextId, peak: r1(S.peak), kills: S.kills, baseFood: S.baseFood, puNext: S.puNext | 0,
       snakes: S.snakes.map(function (s) {
-        return { id: s.id, bot: s.bot, pts: s.pts.map(r1), ang: r1(s.ang * 100) / 100, len: r1(s.len), alive: s.alive, col: s.col, wander: r1(s.wander), kills: s.kills, drop: r1(s.drop), wait: s.wait, ctl: { aim: r1(s.ctl.aim), turn: 0, boost: !!s.ctl.boost } };
+        return { id: s.id, bot: s.bot, pts: s.pts.map(r1), ang: r1(s.ang * 100) / 100, len: r1(s.len), alive: s.alive, col: s.col, wander: r1(s.wander), kills: s.kills, drop: r1(s.drop), wait: s.wait, helmet: s.helmet ? 1 : 0, bomb: s.bomb ? 1 : 0, fuse: s.fuse | 0, invisible: s.invisible | 0, grace: s.grace | 0, ctl: { aim: r1(s.ctl.aim), turn: 0, boost: !!s.ctl.boost } };
       }),
-      food: S.food.map(function (f) { return [r1(f.x), r1(f.y), r1(f.v), f.k, f.c, f.t]; })
+      food: S.food.map(function (f) { return [r1(f.x), r1(f.y), r1(f.v), f.k, f.c, f.t]; }),
+      powerups: S.powerups.map(function (p) { return [r1(p.x), r1(p.y), p.type, p.t | 0, r1(p.a)]; })
     };
   }
   function num(v) { return typeof v === 'number' && isFinite(v); }
   function restore(o) {
     if (!o || o.v !== 1 || !LEVELS[o.level] || !num(o.rs) || !num(o.peak) || !Array.isArray(o.snakes) || !Array.isArray(o.food)) return null;
     if (o.snakes.length !== 1 + LEVELS[o.level].bots || o.snakes[0].bot || o.food.length > FOOD_CAP) return null;
-    var S = { v: 1, rs: o.rs >>> 0, level: o.level, t: o.t | 0, snakes: [], food: [], nextId: o.nextId | 0, over: !!o.over, peak: o.peak, kills: o.kills | 0, baseFood: 0 };
+    var pu = Array.isArray(o.powerups) ? o.powerups : [];
+    if (pu.length > POWERUP_CAP) return null;
+    var S = { v: 1, rs: o.rs >>> 0, level: o.level, t: o.t | 0, snakes: [], food: [], nextId: o.nextId | 0, over: !!o.over, peak: o.peak, kills: o.kills | 0, baseFood: 0, powerups: [], blasts: [], puNext: o.puNext | 0 };
     for (var i = 0; i < o.snakes.length; i++) {
       var s = o.snakes[i];
       if (!s || !Array.isArray(s.pts) || s.pts.length < 4 || s.pts.length % 2 || !s.pts.every(num) || !num(s.ang) || !num(s.len) || s.len < MIN) return null;
       var c = s.ctl || {};
-      S.snakes.push({ id: s.id | 0, bot: !!s.bot, pts: s.pts.slice(), ang: s.ang, len: s.len, boost: false, alive: !!s.alive, col: s.col | 0, wander: num(s.wander) ? s.wander : s.ang, kills: s.kills | 0, drop: num(s.drop) ? s.drop : 0, wait: s.wait | 0, ctl: { aim: num(c.aim) ? c.aim : s.ang, turn: 0, boost: !!c.boost } });
+      S.snakes.push({ id: s.id | 0, bot: !!s.bot, pts: s.pts.slice(), ang: s.ang, len: s.len, boost: false, alive: !!s.alive, col: s.col | 0, wander: num(s.wander) ? s.wander : s.ang, kills: s.kills | 0, drop: num(s.drop) ? s.drop : 0, wait: s.wait | 0, helmet: s.helmet ? 1 : 0, bomb: s.bomb ? 1 : 0, fuse: s.fuse | 0, invisible: s.invisible | 0, grace: s.grace | 0, ctl: { aim: num(c.aim) ? c.aim : s.ang, turn: 0, boost: !!c.boost, useBomb: false } });
       fit(S.snakes[i]);
     }
     for (var k = 0; k < o.food.length; k++) {
@@ -400,14 +652,21 @@ function WrigglersEngineFactory() {
       S.food.push({ x: f[0], y: f[1], v: f[2], k: f[3] | 0, c: f[4] | 0, t: f[5] | 0 });
       if (!(f[3] | 0)) S.baseFood++;
     }
+    for (var p = 0; p < pu.length; p++) {
+      var q = pu[p];
+      if (!Array.isArray(q) || !num(q[0]) || !num(q[1]) || !Object.prototype.hasOwnProperty.call(POWERUPS, q[2]) || !num(q[3])) return null;
+      S.powerups.push({ x: q[0], y: q[1], type: q[2], t: q[3] | 0, a: num(q[4]) ? q[4] : 0 });
+    }
+    if (!S.puNext) S.puNext = S.t + 60 * 8;
     buildBodies(S);
     return S;
   }
 
   var api = {
     DT: DT, R: R, SP: SP, MIN: MIN, MINB: MINB, MAXSEG: MAXSEG, SPEED: SPEED, BOOST: BOOST, BOOST_COST: BOOST_COST, FOOD_N: FOOD_N, FOOD_CAP: FOOD_CAP, MAXTOT: MAXTOT,
-    LEVELS: LEVELS, COLOURS: COLOURS,
+    LEVELS: LEVELS, COLOURS: COLOURS, POWERUPS: POWERUPS, POWERUP_LIST: POWERUP_LIST, POWERUP_CAP: POWERUP_CAP, FUSE: FUSE, INVISIBLE: INVISIBLE, GRACE: GRACE,
     newGame: newGame, step: step, score: score, segs: segs, radius: radius, makeSnake: makeSnake, addFood: addFood, kill: kill,
+    definePowerup: definePowerup, spawnPowerup: spawnPowerup, pickPowerupType: pickPowerupType, startBomb: startBomb, explode: explode,
     rebuild: buildBodies, snapshot: snapshot, restore: restore
   };
   if (typeof self !== 'undefined') self.WrigglersEngine = api;
@@ -471,191 +730,24 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
   var P = themeNow();
   var ctx = C.game({
     id: 'wrigglers',
-    name: { fa: 'مارها', en: 'Wrigglers', zh: '扭扭蛇', de: 'Schlängler', es: 'Serpenteo', pl: 'Węże', fr: 'Tortillons', ar: 'الديدان', hi: 'केंचुए', ru: 'Червячки', pt: 'Minhocas', it: 'Vermetti', el: 'Σκουληκάκια', ca: 'Serpenteig' },
+    name: { en: 'Wrigglers' },
     accent: '#C84000',
     mood: 'dots',
     strings: {
-      fa: {
-        tries: 'دفعه‌ها', arena: 'میدان مارها از بالا', lenL: 'طول', lenN: 'طول {n}', bestN: 'بهترین {n}', bestToday: 'بهترین امروز {n}', boost: 'شتاب',
-        kills: 'ربات‌هایی که به تو خوردند', tapGo: 'بزن تا ادامه بدهی', dailyWg: 'میدان روزانه', newRun: 'دور تازه', crashed: 'برخورد کردی',
-        controls: 'کنترل‌ها', drag: 'کشیدن', tap: 'ضربه',
-        controlsNote: 'کشیدن: انگشتت را هر جای میدان بگذار و به سمتی بکش که می‌خواهی بروی. ضربه: سمت چپ یا راست میدان را نگه دار تا مار به همان طرف بچرخد.',
-        levelNote: 'سطح، تعداد ربات‌ها و زرنگی‌شان در شکار را عوض می‌کند. عوض کردنش دور تازه‌ای شروع می‌کند.',
-        rules: 'مارت را در میدان هدایت کن و نقطه‌های درخشان را بخور تا دراز شوی. اگر سرت به بدن مار دیگری یا به دیواره‌ی قرمز بخورد، دور تمام می‌شود؛ بدن خودت هیچ‌وقت آسیبی نمی‌زند. ماری که به بدن تو بخورد می‌میرد و بدنش غذا می‌شود. شتاب تندت می‌کند ولی از طولت کم می‌کند و پشت سرت دانه می‌ریزد. بهترین طول هر سطح جدا نگه داشته می‌شود. میدان روزانه برای همه یکی است.',
-        rules_ink: 'مارت را در میدان هدایت کن و نقطه‌های درخشان را بخور تا دراز شوی. اگر سرت به بدن مار دیگری یا به دیواره‌ی دور میدان بخورد، دور تمام می‌شود؛ بدن خودت هیچ‌وقت آسیبی نمی‌زند. ماری که به بدن تو بخورد می‌میرد و بدنش غذا می‌شود. شتاب تندت می‌کند ولی از طولت کم می‌کند و پشت سرت دانه می‌ریزد. بهترین طول هر سطح جدا نگه داشته می‌شود. میدان روزانه برای همه یکی است.',
-        kSteer: 'چرخیدن به چپ و راست', kBoost: 'شتاب (نگه دار)', kAgain: 'دور تازه',
-        tutTitle1: 'بخور و دراز شو', tutText1: 'مارت را به سمت نقطه‌های درخشان ببر. هر چه بخوری درازتر می‌شوی.',
-        tutTitle2: 'هدایت', tutText2: 'انگشتت را هر جای صفحه بگذار و به سمتی بکش که می‌خواهی بروی، یا در تنظیمات «ضربه» را انتخاب کن و سمت چپ یا راست میدان را نگه دار. دکمه‌ی شتاب تندت می‌کند ولی کمی کوتاهت می‌کند.',
-        tutTitle3: 'مراقب سرت باش', tutText3: 'اگر سرت به مار دیگری یا دیواره بخورد، تمام است. ولی ماری که به بدن تو بخورد، خودش می‌میرد و غذا می‌شود.'
-      },
+
       en: {
         tries: 'Tries', arena: 'Arena of wrigglers seen from above', lenL: 'Length', lenN: 'Length {n}', bestN: 'Best {n}', bestToday: 'Today\'s best {n}', boost: 'Boost',
+        bomb: 'Bomb', bombFuse: 'Bomb burning', helmet: 'Helmet', invisible: 'Invisible',
         kills: 'Bots that crashed into you', tapGo: 'Tap to go on', dailyWg: 'Daily arena', newRun: 'New run', crashed: 'You crashed',
         controls: 'Controls', drag: 'Drag', tap: 'Tap',
         controlsNote: 'Drag: put a finger anywhere in the arena and drag the way you want to go. Tap: hold the left or right side of the arena to keep turning that way.',
         levelNote: 'The level sets how many bots there are and how well they hunt. Changing it starts a new run.',
-        rules: 'Steer your wriggler round the arena and eat the glowing dots to grow. If your head touches another wriggler\'s body or the red wall, the run is over; your own body never hurts you. A wriggler that runs into your body crashes, and its body turns into food. Boost makes you faster but costs length and leaves small dots behind you. The best length is kept for each level. The daily arena is the same for everyone.',
-        rules_ink: 'Steer your wriggler round the arena and eat the glowing dots to grow. If your head touches another wriggler\'s body or the edge wall, the run is over; your own body never hurts you. A wriggler that runs into your body crashes, and its body turns into food. Boost makes you faster but costs length and leaves small dots behind you. The best length is kept for each level. The daily arena is the same for everyone.',
-        kSteer: 'Turn left and right', kBoost: 'Boost (hold)', kAgain: 'New run',
+        rules: 'Steer your wriggler round the arena and eat the glowing dots to grow. If your head touches another wriggler\'s body or the red wall, the run is over; your own body never hurts you. A wriggler that runs into your body crashes, and its body turns into food. Boost makes you faster but costs length and leaves small dots behind you. Powerups replace some food: a helmet saves you from one crash, a bomb can be set off to clear nearby wrigglers, and a pill makes you invisible for a while. The best length is kept for each level. The daily arena is the same for everyone.',
+        rules_ink: 'Steer your wriggler round the arena and eat the glowing dots to grow. If your head touches another wriggler\'s body or the edge wall, the run is over; your own body never hurts you. A wriggler that runs into your body crashes, and its body turns into food. Boost makes you faster but costs length and leaves small dots behind you. Powerups replace some food: a helmet saves you from one crash, a bomb can be set off to clear nearby wrigglers, and a pill makes you invisible for a while. The best length is kept for each level. The daily arena is the same for everyone.',
+        kSteer: 'Turn left and right', kBoost: 'Boost (hold)', kBomb: 'Bomb (use)', kAgain: 'New run',
         tutTitle1: 'Eat and grow', tutText1: 'Steer towards the glowing dots. Every one you eat makes you longer.',
         tutTitle2: 'Steering', tutText2: 'Put a finger anywhere and drag the way you want to go, or choose Tap in Settings and hold the left or right side of the arena to turn. Boost makes you faster but a little shorter.',
         tutTitle3: 'Mind your head', tutText3: 'If your head hits another wriggler or the wall, it\'s over. But a wriggler that hits your body crashes and turns into food.'
-      },
-      pl: {
-        tries: 'Próby', arena: 'Arena węży widziana z góry', lenL: 'Długość', lenN: 'Długość {n}', bestN: 'Rekord {n}', bestToday: 'Dzisiejszy rekord {n}', boost: 'Przyspieszenie',
-        kills: 'Boty, które wpadły na Ciebie', tapGo: 'Dotknij, aby kontynuować', dailyWg: 'Codzienna arena', newRun: 'Nowa runda', crashed: 'Zderzenie',
-        levelNote: 'Poziom określa liczbę botów i to, jak sprytnie polują. Zmiana rozpoczyna nową rundę.',
-        controls: 'Sterowanie', drag: 'Przeciąganie', tap: 'Dotyk',
-        controlsNote: 'Przeciąganie: połóż palec w dowolnym miejscu areny i przeciągnij w stronę, w którą chcesz płynąć. Dotyk: przytrzymaj lewą lub prawą stronę areny, aby stale skręcać w tę stronę.',
-        rules: 'Kieruj swoim wężem po arenie i zjadaj świecące kropki, aby rosnąć. Jeśli Twoja głowa dotknie ciała innego węża lub czerwonej ściany, runda się kończy; własne ciało nigdy Ci nie szkodzi. Wąż, który wpadnie na Twoje ciało, rozbija się, a jego ciało zamienia się w jedzenie. Przyspieszenie sprawia, że jesteś szybszy, ale kosztuje długość i zostawia za Tobą małe kropki. Rekord długości jest zapisywany osobno dla każdego poziomu. Codzienna arena jest taka sama dla wszystkich.',
-        rules_ink: 'Kieruj swoim wężem po arenie i zjadaj świecące kropki, aby rosnąć. Jeśli Twoja głowa dotknie ciała innego węża lub ściany na brzegu, runda się kończy; własne ciało nigdy Ci nie szkodzi. Wąż, który wpadnie na Twoje ciało, rozbija się, a jego ciało zamienia się w jedzenie. Przyspieszenie sprawia, że jesteś szybszy, ale kosztuje długość i zostawia za Tobą małe kropki. Rekord długości jest zapisywany osobno dla każdego poziomu. Codzienna arena jest taka sama dla wszystkich.',
-        kSteer: 'Skręt w lewo i w prawo', kBoost: 'Przyspieszenie (przytrzymaj)', kAgain: 'Nowa runda',
-        tutTitle1: 'Jedz i rośnij', tutText1: 'Kieruj się do świecących kropek. Każda zjedzona sprawia, że jesteś dłuższy.',
-        tutTitle2: 'Sterowanie', tutText2: 'Połóż palec w dowolnym miejscu i przeciągnij w stronę, w którą chcesz płynąć. Przyspieszenie daje szybkość, ale trochę Cię skraca.',
-        tutTitle3: 'Uważaj na głowę', tutText3: 'Jeśli Twoja głowa uderzy w innego węża lub w ścianę, to koniec. Ale wąż, który uderzy w Twoje ciało, rozbija się i zamienia w jedzenie.'
-      },
-      fr: {
-        tries: 'Essais', arena: 'Arène de tortillons vue d’en haut', lenL: 'Longueur', lenN: 'Longueur {n}', bestN: 'Record {n}', bestToday: 'Record du jour {n}', boost: 'Turbo',
-        kills: 'Robots qui t’ont percuté', tapGo: 'Touche pour continuer', dailyWg: 'Arène du jour', newRun: 'Nouvelle partie', crashed: 'Tu t’es écrasé',
-        levelNote: 'Le niveau fixe le nombre de robots et leur talent de chasseurs. Le changer commence une nouvelle partie.',
-        controls: 'Commandes', drag: 'Glisser', tap: 'Toucher',
-        controlsNote: 'Glisser : pose un doigt n’importe où dans l’arène et glisse dans la direction voulue. Toucher : maintiens le côté gauche ou droit de l’arène pour continuer à tourner de ce côté.',
-        rules: 'Guide ton tortillon dans l’arène et mange les points lumineux pour grandir. Si ta tête touche le corps d’un autre tortillon ou le mur rouge, la partie est finie ; ton propre corps ne te fait jamais de mal. Un tortillon qui fonce dans ton corps s’écrase, et son corps se change en nourriture. Le turbo te rend plus rapide mais coûte de la longueur et laisse de petits points derrière toi. La meilleure longueur est gardée pour chaque niveau. L’arène du jour est la même pour tous.',
-        rules_ink: 'Guide ton tortillon dans l’arène et mange les points lumineux pour grandir. Si ta tête touche le corps d’un autre tortillon ou le mur du bord, la partie est finie ; ton propre corps ne te fait jamais de mal. Un tortillon qui fonce dans ton corps s’écrase, et son corps se change en nourriture. Le turbo te rend plus rapide mais coûte de la longueur et laisse de petits points derrière toi. La meilleure longueur est gardée pour chaque niveau. L’arène du jour est la même pour tous.',
-        kSteer: 'Tourner à gauche et à droite', kBoost: 'Turbo (maintenir)', kAgain: 'Nouvelle partie',
-        tutTitle1: 'Mange et grandis', tutText1: 'Dirige-toi vers les points lumineux. Chacun que tu manges te rallonge.',
-        tutTitle2: 'Diriger', tutText2: 'Pose un doigt n’importe où et glisse dans la direction voulue. Le turbo te rend plus rapide mais un peu plus court.',
-        tutTitle3: 'Attention à ta tête', tutText3: 'Si ta tête touche un autre tortillon ou le mur, c’est fini. Mais un tortillon qui touche ton corps s’écrase et se change en nourriture.'
-      },
-      ar: {
-        tries: 'المحاولات', arena: 'ساحة الديدان من الأعلى', lenL: 'الطول', lenN: 'الطول {n}', bestN: 'الأفضل {n}', bestToday: 'أفضل اليوم {n}', boost: 'تسريع',
-        kills: 'روبوتات اصطدمت بك', tapGo: 'انقر للمتابعة', dailyWg: 'ساحة اليوم', newRun: 'جولة جديدة', crashed: 'اصطدمت',
-        levelNote: 'المستوى يحدد عدد الروبوتات ومهارتها في الصيد. تغييره يبدأ جولة جديدة.',
-        controls: 'التحكم', drag: 'السحب', tap: 'اللمس',
-        controlsNote: 'السحب: ضع إصبعك في أي مكان في الساحة واسحب في الاتجاه الذي تريده. اللمس: استمر في الضغط على الجانب الأيسر أو الأيمن من الساحة للاستمرار في الالتفاف إلى ذلك الجانب.',
-        rules: 'وجّه دودتك في الساحة وكُل النقاط المضيئة لتكبر. إن لمس رأسك جسم دودة أخرى أو الجدار الأحمر انتهت الجولة؛ أما جسمك فلا يؤذيك أبدًا. الدودة التي تصطدم بجسمك تتحطم، ويتحول جسمها إلى طعام. التسريع يجعلك أسرع لكنه يكلّفك من طولك ويترك خلفك نقاطًا صغيرة. يُحفظ أفضل طول لكل مستوى. ساحة اليوم واحدة للجميع.',
-        rules_ink: 'وجّه دودتك في الساحة وكُل النقاط المضيئة لتكبر. إن لمس رأسك جسم دودة أخرى أو جدار الحافة انتهت الجولة؛ أما جسمك فلا يؤذيك أبدًا. الدودة التي تصطدم بجسمك تتحطم، ويتحول جسمها إلى طعام. التسريع يجعلك أسرع لكنه يكلّفك من طولك ويترك خلفك نقاطًا صغيرة. يُحفظ أفضل طول لكل مستوى. ساحة اليوم واحدة للجميع.',
-        kSteer: 'الانعطاف يسارًا ويمينًا', kBoost: 'تسريع (اضغط مطولًا)', kAgain: 'جولة جديدة',
-        tutTitle1: 'كُل وانمُ', tutText1: 'اتجه نحو النقاط المضيئة. كل نقطة تأكلها تزيد طولك.',
-        tutTitle2: 'التوجيه', tutText2: 'ضع إصبعك في أي مكان واسحب في الاتجاه الذي تريده. التسريع يجعلك أسرع لكن أقصر قليلًا.',
-        tutTitle3: 'انتبه لرأسك', tutText3: 'إن اصطدم رأسك بدودة أخرى أو بالجدار انتهى الأمر. لكن الدودة التي تصطدم بجسمك تتحطم وتتحول إلى طعام.'
-      },
-      hi: {
-        tries: 'कोशिशें', arena: 'ऊपर से दिखता केंचुओं का मैदान', lenL: 'लंबाई', lenN: 'लंबाई {n}', bestN: 'सर्वश्रेष्ठ {n}', bestToday: 'आज का सर्वश्रेष्ठ {n}', boost: 'तेज़ी',
-        kills: 'आपसे टकराए बॉट', tapGo: 'आगे बढ़ने के लिए छुएँ', dailyWg: 'रोज़ का मैदान', newRun: 'नई दौड़', crashed: 'आप टकरा गए',
-        levelNote: 'स्तर तय करता है कि कितने बॉट हैं और वे कितना अच्छा शिकार करते हैं। इसे बदलने से नई दौड़ शुरू होती है।',
-        controls: 'नियंत्रण', drag: 'खींचें', tap: 'टैप',
-        controlsNote: 'खींचें: अखाड़े में कहीं भी उँगली रखें और जिधर जाना है उधर खींचें। टैप: उसी ओर मुड़ते रहने के लिए अखाड़े का बायाँ या दायाँ हिस्सा दबाए रखें।',
-        rules: 'अपने केंचुए को मैदान में घुमाएँ और बढ़ने के लिए चमकते बिंदु खाएँ। अगर आपका सिर किसी दूसरे केंचुए के शरीर या लाल दीवार से छू जाए, तो दौड़ ख़त्म; आपका अपना शरीर आपको कभी नुक़सान नहीं पहुँचाता। जो केंचुआ आपके शरीर से टकराता है, वह ख़त्म हो जाता है, और उसका शरीर खाना बन जाता है। तेज़ी आपको तेज़ बनाती है पर लंबाई घटाती है और पीछे छोटे बिंदु छोड़ती है। हर स्तर की सर्वश्रेष्ठ लंबाई सहेजी जाती है। रोज़ का मैदान सबके लिए एक जैसा है।',
-        rules_ink: 'अपने केंचुए को मैदान में घुमाएँ और बढ़ने के लिए चमकते बिंदु खाएँ। अगर आपका सिर किसी दूसरे केंचुए के शरीर या किनारे की दीवार से छू जाए, तो दौड़ ख़त्म; आपका अपना शरीर आपको कभी नुक़सान नहीं पहुँचाता। जो केंचुआ आपके शरीर से टकराता है, वह ख़त्म हो जाता है, और उसका शरीर खाना बन जाता है। तेज़ी आपको तेज़ बनाती है पर लंबाई घटाती है और पीछे छोटे बिंदु छोड़ती है। हर स्तर की सर्वश्रेष्ठ लंबाई सहेजी जाती है। रोज़ का मैदान सबके लिए एक जैसा है।',
-        kSteer: 'बाएँ और दाएँ मुड़ें', kBoost: 'तेज़ी (दबाए रखें)', kAgain: 'नई दौड़',
-        tutTitle1: 'खाएँ और बढ़ें', tutText1: 'चमकते बिंदुओं की ओर बढ़ें। हर एक खाने से आप लंबे होते हैं।',
-        tutTitle2: 'दिशा', tutText2: 'कहीं भी उँगली रखें और जिधर जाना है उधर खींचें। तेज़ी आपको तेज़ पर थोड़ा छोटा बनाती है।',
-        tutTitle3: 'सिर का ध्यान रखें', tutText3: 'अगर आपका सिर किसी दूसरे केंचुए या दीवार से टकराए, तो खेल ख़त्म। पर जो केंचुआ आपके शरीर से टकराता है, वह ख़त्म होकर खाना बन जाता है।'
-      },
-      ru: {
-        tries: 'Попытки', arena: 'Арена червячков, вид сверху', lenL: 'Длина', lenN: 'Длина {n}', bestN: 'Рекорд {n}', bestToday: 'Рекорд дня {n}', boost: 'Ускорение',
-        kills: 'Ботов врезалось в тебя', tapGo: 'Нажми, чтобы продолжить', dailyWg: 'Арена дня', newRun: 'Новый забег', crashed: 'Ты разбился',
-        levelNote: 'Уровень задаёт число ботов и то, как ловко они охотятся. Смена уровня начинает новый забег.',
-        controls: 'Управление', drag: 'Провести', tap: 'Нажатие',
-        controlsNote: 'Провести: поставь палец в любом месте арены и веди туда, куда хочешь ползти. Нажатие: удерживай левую или правую сторону арены, чтобы продолжать поворот в эту сторону.',
-        rules: 'Веди своего червячка по арене и ешь светящиеся точки, чтобы расти. Если твоя голова коснётся тела другого червячка или красной стены, забег окончен; собственное тело тебе не вредит. Червячок, врезавшийся в твоё тело, разбивается, и его тело превращается в еду. Ускорение делает тебя быстрее, но стоит длины и оставляет позади маленькие точки. Лучшая длина сохраняется для каждого уровня. Арена дня общая для всех.',
-        rules_ink: 'Веди своего червячка по арене и ешь светящиеся точки, чтобы расти. Если твоя голова коснётся тела другого червячка или стены по краю, забег окончен; собственное тело тебе не вредит. Червячок, врезавшийся в твоё тело, разбивается, и его тело превращается в еду. Ускорение делает тебя быстрее, но стоит длины и оставляет позади маленькие точки. Лучшая длина сохраняется для каждого уровня. Арена дня общая для всех.',
-        kSteer: 'Поворот влево и вправо', kBoost: 'Ускорение (удерживать)', kAgain: 'Новый забег',
-        tutTitle1: 'Ешь и расти', tutText1: 'Направляйся к светящимся точкам. Каждая съеденная делает тебя длиннее.',
-        tutTitle2: 'Управление', tutText2: 'Поставь палец где угодно и веди туда, куда хочешь ползти. Ускорение делает тебя быстрее, но немного короче.',
-        tutTitle3: 'Береги голову', tutText3: 'Если голова врежется в другого червячка или в стену, всё кончено. Но червячок, врезавшийся в твоё тело, разбивается и становится едой.'
-      },
-      pt: {
-        tries: 'Tentativas', arena: 'Arena de minhocas vista de cima', lenL: 'Tamanho', lenN: 'Tamanho {n}', bestN: 'Recorde {n}', bestToday: 'Recorde de hoje {n}', boost: 'Turbo',
-        kills: 'Robôs que bateram em você', tapGo: 'Toque para continuar', dailyWg: 'Arena do dia', newRun: 'Nova partida', crashed: 'Você bateu',
-        levelNote: 'O nível define quantos robôs há e quão bem eles caçam. Ao mudá-lo, começa uma nova partida.',
-        controls: 'Controles', drag: 'Arrastar', tap: 'Toque',
-        controlsNote: 'Arrastar: ponha o dedo em qualquer lugar da arena e arraste para onde quer ir. Toque: segure o lado esquerdo ou direito da arena para continuar virando para esse lado.',
-        rules: 'Guie sua minhoca pela arena e coma os pontos brilhantes para crescer. Se sua cabeça tocar o corpo de outra minhoca ou a parede vermelha, a partida acaba; seu próprio corpo nunca machuca você. A minhoca que bate no seu corpo é eliminada, e o corpo dela vira comida. O turbo deixa você mais rápido, mas gasta tamanho e deixa pontinhos para trás. O maior tamanho é guardado para cada nível. A arena do dia é igual para todos.',
-        rules_ink: 'Guie sua minhoca pela arena e coma os pontos brilhantes para crescer. Se sua cabeça tocar o corpo de outra minhoca ou a parede da borda, a partida acaba; seu próprio corpo nunca machuca você. A minhoca que bate no seu corpo é eliminada, e o corpo dela vira comida. O turbo deixa você mais rápido, mas gasta tamanho e deixa pontinhos para trás. O maior tamanho é guardado para cada nível. A arena do dia é igual para todos.',
-        kSteer: 'Virar à esquerda e à direita', kBoost: 'Turbo (segurar)', kAgain: 'Nova partida',
-        tutTitle1: 'Coma e cresça', tutText1: 'Vá em direção aos pontos brilhantes. Cada um que você come aumenta seu tamanho.',
-        tutTitle2: 'Direção', tutText2: 'Ponha o dedo em qualquer lugar e arraste para onde quer ir. O turbo deixa você mais rápido, mas um pouco menor.',
-        tutTitle3: 'Cuidado com a cabeça', tutText3: 'Se sua cabeça bater em outra minhoca ou na parede, acabou. Mas a minhoca que bater no seu corpo é eliminada e vira comida.'
-      },
-      it: {
-        tries: 'Tentativi', arena: 'Arena dei vermetti vista dall’alto', lenL: 'Lunghezza', lenN: 'Lunghezza {n}', bestN: 'Record {n}', bestToday: 'Record di oggi {n}', boost: 'Turbo',
-        kills: 'Bot che ti sono finiti addosso', tapGo: 'Tocca per continuare', dailyWg: 'Arena del giorno', newRun: 'Nuova partita', crashed: 'Ti sei schiantato',
-        levelNote: 'Il livello decide quanti bot ci sono e quanto bene cacciano. Cambiarlo inizia una nuova partita.',
-        controls: 'Controlli', drag: 'Trascina', tap: 'Tocca',
-        controlsNote: 'Trascina: appoggia un dito ovunque nell’arena e trascina dove vuoi andare. Tocca: tieni premuto il lato sinistro o destro dell’arena per continuare a girare da quel lato.',
-        rules: 'Guida il tuo vermetto per l’arena e mangia i puntini luminosi per crescere. Se la tua testa tocca il corpo di un altro vermetto o il muro rosso, la partita è finita; il tuo stesso corpo non ti fa mai male. Un vermetto che sbatte contro il tuo corpo si schianta, e il suo corpo diventa cibo. Il turbo ti rende più veloce ma costa lunghezza e lascia dietro di te piccoli puntini. Per ogni livello viene conservata la lunghezza record. L’arena del giorno è uguale per tutti.',
-        rules_ink: 'Guida il tuo vermetto per l’arena e mangia i puntini luminosi per crescere. Se la tua testa tocca il corpo di un altro vermetto o il muro di bordo, la partita è finita; il tuo stesso corpo non ti fa mai male. Un vermetto che sbatte contro il tuo corpo si schianta, e il suo corpo diventa cibo. Il turbo ti rende più veloce ma costa lunghezza e lascia dietro di te piccoli puntini. Per ogni livello viene conservata la lunghezza record. L’arena del giorno è uguale per tutti.',
-        kSteer: 'Gira a sinistra e a destra', kBoost: 'Turbo (tieni premuto)', kAgain: 'Nuova partita',
-        tutTitle1: 'Mangia e cresci', tutText1: 'Dirigiti verso i puntini luminosi. Ognuno che mangi ti allunga.',
-        tutTitle2: 'Come guidare', tutText2: 'Appoggia un dito ovunque e trascina dove vuoi andare. Il turbo ti rende più veloce ma un po’ più corto.',
-        tutTitle3: 'Attento alla testa', tutText3: 'Se la tua testa urta un altro vermetto o il muro, è finita. Ma un vermetto che urta il tuo corpo si schianta e diventa cibo.'
-      },
-      el: {
-        tries: 'Προσπάθειες', arena: 'Αρένα με σκουληκάκια από ψηλά', lenL: 'Μήκος', lenN: 'Μήκος {n}', bestN: 'Ρεκόρ {n}', bestToday: 'Ρεκόρ σήμερα {n}', boost: 'Ώθηση',
-        kills: 'Μποτ που χτύπησαν πάνω σου', tapGo: 'Πάτα για να συνεχίσεις', dailyWg: 'Ημερήσια αρένα', newRun: 'Νέα προσπάθεια', crashed: 'Χτύπησες',
-        levelNote: 'Το επίπεδο ορίζει πόσα μποτ υπάρχουν και πόσο καλά κυνηγούν. Η αλλαγή ξεκινά νέα προσπάθεια.',
-        controls: 'Χειριστήρια', drag: 'Σύρετε', tap: 'Πατήστε',
-        controlsNote: 'Σύρετε: βάλε ένα δάχτυλο οπουδήποτε στην αρένα και σύρε προς όπου θέλεις να πας. Πατήστε: κράτησε πατημένη την αριστερή ή τη δεξιά πλευρά της αρένας για να συνεχίσεις να στρίβεις προς τα εκεί.',
-        rules: 'Οδήγησε το σκουληκάκι σου στην αρένα και φάε τις λαμπερές τελείες για να μεγαλώσεις. Αν το κεφάλι σου αγγίξει το σώμα άλλου σκουληκιού ή τον κόκκινο τοίχο, η προσπάθεια τελειώνει· το δικό σου σώμα δεν σε βλάπτει ποτέ. Ένα σκουλήκι που χτυπά πάνω στο σώμα σου καταστρέφεται και το σώμα του γίνεται τροφή. Η ώθηση σε κάνει πιο γρήγορο αλλά κοστίζει μήκος και αφήνει μικρές τελείες πίσω σου. Το καλύτερο μήκος κρατιέται για κάθε επίπεδο. Η ημερήσια αρένα είναι ίδια για όλους.',
-        rules_ink: 'Οδήγησε το σκουληκάκι σου στην αρένα και φάε τις λαμπερές τελείες για να μεγαλώσεις. Αν το κεφάλι σου αγγίξει το σώμα άλλου σκουληκιού ή τον τοίχο της άκρης, η προσπάθεια τελειώνει· το δικό σου σώμα δεν σε βλάπτει ποτέ. Ένα σκουλήκι που χτυπά πάνω στο σώμα σου καταστρέφεται και το σώμα του γίνεται τροφή. Η ώθηση σε κάνει πιο γρήγορο αλλά κοστίζει μήκος και αφήνει μικρές τελείες πίσω σου. Το καλύτερο μήκος κρατιέται για κάθε επίπεδο. Η ημερήσια αρένα είναι ίδια για όλους.',
-        kSteer: 'Στρίψε αριστερά και δεξιά', kBoost: 'Ώθηση (κράτα πατημένο)', kAgain: 'Νέα προσπάθεια',
-        tutTitle1: 'Φάε και μεγάλωσε', tutText1: 'Οδήγησε προς τις λαμπερές τελείες. Κάθε μία που τρως σε κάνει μακρύτερο.',
-        tutTitle2: 'Οδήγηση', tutText2: 'Βάλε ένα δάχτυλο οπουδήποτε και σύρε προς όπου θέλεις να πας. Η ώθηση σε κάνει πιο γρήγορο αλλά λίγο πιο κοντό.',
-        tutTitle3: 'Πρόσεχε το κεφάλι σου', tutText3: 'Αν το κεφάλι σου χτυπήσει άλλο σκουλήκι ή τον τοίχο, τελείωσε. Αλλά ένα σκουλήκι που χτυπά στο σώμα σου καταστρέφεται και γίνεται τροφή.'
-      },
-      zh: {
-        tries: '尝试次数', arena: '俯视的扭扭蛇竞技场', lenL: '长度', lenN: '长度 {n}', bestN: '最佳 {n}', bestToday: '今日最佳 {n}', boost: '加速',
-        kills: '撞上你的电脑蛇', tapGo: '点击继续', dailyWg: '每日竞技场', newRun: '新一局', crashed: '你撞上了',
-        levelNote: '难度决定电脑蛇的数量和它们的狩猎能力。更改难度会开始新一局。',
-        controls: '操作', drag: '拖动', tap: '点按',
-        controlsNote: '拖动：手指放在竞技场任意位置，朝想去的方向拖动。点按：按住竞技场左侧或右侧，即可持续向该方向转向。',
-        rules: '在竞技场里操控你的蛇，吃掉发光的小点来变长。如果你的头碰到别的蛇的身体或红色围墙，这一局就结束了；你自己的身体永远不会伤到你。撞上你身体的蛇会撞毁，它的身体会变成食物。加速让你更快，但会消耗长度，并在身后留下小点。每个难度的最佳长度分别保存。每日竞技场对所有人都一样。',
-        rules_ink: '在竞技场里操控你的蛇，吃掉发光的小点来变长。如果你的头碰到别的蛇的身体或场边围墙，这一局就结束了；你自己的身体永远不会伤到你。撞上你身体的蛇会撞毁，它的身体会变成食物。加速让你更快，但会消耗长度，并在身后留下小点。每个难度的最佳长度分别保存。每日竞技场对所有人都一样。',
-        kSteer: '向左、向右转', kBoost: '加速（按住）', kAgain: '新一局',
-        tutTitle1: '吃了就长', tutText1: '朝发光的小点游去。每吃一个就变长一点。',
-        tutTitle2: '操控', tutText2: '手指放在屏幕任意位置，朝想去的方向拖动。加速更快，但会让你变短一点。',
-        tutTitle3: '小心你的头', tutText3: '头撞到别的蛇或围墙就结束了。但撞上你身体的蛇会撞毁，变成食物。'
-      },
-      de: {
-        tries: 'Versuche', arena: 'Arena der Schlängler von oben', lenL: 'Länge', lenN: 'Länge {n}', bestN: 'Bestwert {n}', bestToday: 'Bester heute {n}', boost: 'Turbo',
-        kills: 'Bots, die in dich krachten', tapGo: 'Tippe zum Weiterspielen', dailyWg: 'Tagesarena', newRun: 'Neue Runde', crashed: 'Zusammengestoßen',
-        levelNote: 'Die Stufe bestimmt, wie viele Bots es gibt und wie gut sie jagen. Eine Änderung startet eine neue Runde.',
-        controls: 'Steuerung', drag: 'Ziehen', tap: 'Tippen',
-        controlsNote: 'Ziehen: Leg einen Finger irgendwo in die Arena und zieh in die Richtung, in die du willst. Tippen: Halte die linke oder rechte Seite der Arena gedrückt, um weiter in diese Richtung zu lenken.',
-        rules: 'Steuere deinen Schlängler durch die Arena und friss die leuchtenden Punkte, um zu wachsen. Berührt dein Kopf den Körper eines anderen Schlänglers oder die rote Wand, ist die Runde vorbei; dein eigener Körper schadet dir nie. Ein Schlängler, der in deinen Körper fährt, verunglückt, und sein Körper wird zu Futter. Der Turbo macht dich schneller, kostet aber Länge und lässt kleine Punkte hinter dir. Der Bestwert wird für jede Stufe getrennt gespeichert. Die Tagesarena ist für alle gleich.',
-        rules_ink: 'Steuere deinen Schlängler durch die Arena und friss die leuchtenden Punkte, um zu wachsen. Berührt dein Kopf den Körper eines anderen Schlänglers oder die Randwand, ist die Runde vorbei; dein eigener Körper schadet dir nie. Ein Schlängler, der in deinen Körper fährt, verunglückt, und sein Körper wird zu Futter. Der Turbo macht dich schneller, kostet aber Länge und lässt kleine Punkte hinter dir. Der Bestwert wird für jede Stufe getrennt gespeichert. Die Tagesarena ist für alle gleich.',
-        kSteer: 'Nach links und rechts drehen', kBoost: 'Turbo (halten)', kAgain: 'Neue Runde',
-        tutTitle1: 'Fressen und wachsen', tutText1: 'Steuere auf die leuchtenden Punkte zu. Jeder macht dich länger.',
-        tutTitle2: 'Steuern', tutText2: 'Leg einen Finger irgendwo hin und zieh in die Richtung, in die du willst. Turbo macht schneller, aber etwas kürzer.',
-        tutTitle3: 'Achte auf den Kopf', tutText3: 'Stößt dein Kopf an einen anderen Schlängler oder die Wand, ist es vorbei. Fährt aber einer in deinen Körper, verunglückt er und wird zu Futter.'
-      },
-      es: {
-        tries: 'Intentos', arena: 'Arena de serpientes vista desde arriba', lenL: 'Longitud', lenN: 'Longitud {n}', bestN: 'Récord {n}', bestToday: 'Récord de hoy {n}', boost: 'Turbo',
-        kills: 'Bots que chocaron contigo', tapGo: 'Toca para seguir', dailyWg: 'Arena diaria', newRun: 'Nueva partida', crashed: 'Has chocado',
-        levelNote: 'El nivel fija cuántos bots hay y lo bien que cazan. Cambiarlo empieza una partida nueva.',
-        controls: 'Controles', drag: 'Arrastrar', tap: 'Tocar',
-        controlsNote: 'Arrastrar: pon un dedo en cualquier sitio de la arena y arrastra hacia donde quieras ir. Tocar: mantén pulsado el lado izquierdo o derecho de la arena para seguir girando hacia ese lado.',
-        rules: 'Guía a tu serpiente por la arena y come los puntos brillantes para crecer. Si tu cabeza toca el cuerpo de otra serpiente o el muro rojo, la partida termina; tu propio cuerpo nunca te hace daño. Una serpiente que choca con tu cuerpo se estrella y su cuerpo se convierte en comida. El turbo te hace más rápido, pero cuesta longitud y deja pequeños puntos detrás. La mejor longitud se guarda por nivel. La arena diaria es igual para todos.',
-        rules_ink: 'Guía a tu serpiente por la arena y come los puntos brillantes para crecer. Si tu cabeza toca el cuerpo de otra serpiente o el muro del borde, la partida termina; tu propio cuerpo nunca te hace daño. Una serpiente que choca con tu cuerpo se estrella y su cuerpo se convierte en comida. El turbo te hace más rápido, pero cuesta longitud y deja pequeños puntos detrás. La mejor longitud se guarda por nivel. La arena diaria es igual para todos.',
-        kSteer: 'Girar a izquierda y derecha', kBoost: 'Turbo (mantener)', kAgain: 'Nueva partida',
-        tutTitle1: 'Come y crece', tutText1: 'Dirígete a los puntos brillantes. Cada uno que comes te alarga.',
-        tutTitle2: 'Dirección', tutText2: 'Pon un dedo en cualquier sitio y arrastra hacia donde quieras ir. El turbo te acelera, pero te acorta un poco.',
-        tutTitle3: 'Cuida la cabeza', tutText3: 'Si tu cabeza choca con otra serpiente o con el muro, se acaba. Pero la que choca con tu cuerpo se estrella y se vuelve comida.'
-      },
-      ca: {
-        tries: 'Intents', arena: 'Arena de serps vista des de dalt', lenL: 'Longitud', lenN: 'Longitud {n}', bestN: 'Rècord {n}', bestToday: 'Rècord d’avui {n}', boost: 'Turbo',
-        kills: 'Bots que han xocat amb tu', tapGo: 'Toca per continuar', dailyWg: 'Arena del dia', newRun: 'Nova partida', crashed: 'Has xocat',
-        levelNote: 'El nivell fixa quants bots hi ha i com de bé cacen. Canviar-lo comença una partida nova.',
-        controls: 'Controls', drag: 'Arrossega', tap: 'Toca',
-        controlsNote: 'Arrossega: posa un dit en qualsevol lloc de l’arena i arrossega cap on vulguis anar. Toca: mantén premut el costat esquerre o dret de l’arena per continuar girant cap a aquell costat.',
-        rules: 'Guia la teva serp per l’arena i menja els punts brillants per créixer. Si el teu cap toca el cos d’una altra serp o el mur vermell, la partida s’acaba; el teu propi cos mai no et fa mal. Una serp que xoca amb el teu cos s’estavella i el seu cos es converteix en menjar. El turbo et fa anar més ràpid, però costa longitud i deixa petits punts darrere teu. La millor longitud es guarda per a cada nivell. L’arena del dia és la mateixa per a tothom.',
-        rules_ink: 'Guia la teva serp per l’arena i menja els punts brillants per créixer. Si el teu cap toca el cos d’una altra serp o el mur de la vora, la partida s’acaba; el teu propi cos mai no et fa mal. Una serp que xoca amb el teu cos s’estavella i el seu cos es converteix en menjar. El turbo et fa anar més ràpid, però costa longitud i deixa petits punts darrere teu. La millor longitud es guarda per a cada nivell. L’arena del dia és la mateixa per a tothom.',
-        kSteer: 'Girar a esquerra i dreta', kBoost: 'Turbo (mantenir)', kAgain: 'Nova partida',
-        tutTitle1: 'Menja i creix', tutText1: 'Dirigeix-te als punts brillants. Cada un que menges t’allarga.',
-        tutTitle2: 'Direcció', tutText2: 'Posa un dit en qualsevol lloc i arrossega cap on vulguis anar. El turbo t’accelera, però t’escurça una mica.',
-        tutTitle3: 'Vigila el cap', tutText3: 'Si el teu cap xoca amb una altra serp o amb el mur, s’acaba. Però una serp que xoca amb el teu cos s’estavella i es converteix en menjar.'
       }
     }
   });
@@ -675,7 +767,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
 
   var cv = el('canvas', { class: 'wg-canvas', role: 'img', 'aria-label': C.t('arena') });
   var boostBtn = el('button', { class: 'wg-boost', type: 'button', 'aria-label': C.t('boost'), title: C.t('boost') }, [C.icon('bolt', 30)]);
-  var box = el('div', { class: 'wg-box' + (P === THEMES.light ? ' wg-light' : '') }, [cv, boostBtn]);
+  var bombBtn = el('button', { class: 'wg-bomb', type: 'button', 'aria-label': C.t('bomb'), title: C.t('bomb') }, [C.icon('mine', 26)]);
+  var box = el('div', { class: 'wg-box' + (P === THEMES.light ? ' wg-light' : '') }, [cv, boostBtn, bombBtn]);
   var top = el('div', { class: 'wg-top' });
   var wrap = el('div', { class: 'wg-wrap' }, [top, box]);
 
@@ -737,6 +830,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
   function events(ev) {
     var now = performance.now();
     if (ev.indexOf('eat') >= 0 && now - lastEat > 140) { lastEat = now; C.audio.sfx('tap'); }
+    if (ev.indexOf('pickup') >= 0) C.audio.sfx('coin');
+    if (ev.indexOf('helmet') >= 0) C.feedback('good');
+    if (ev.indexOf('blast') >= 0) C.audio.sfx('boom');
+    if (ev.indexOf('visible') >= 0) C.audio.sfx('pop');
     if (ev.indexOf('kill') >= 0) C.feedback('good');
     if (ev.indexOf('die') >= 0) C.feedback('bad');
   }
@@ -856,6 +953,21 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
   boostBtn.addEventListener('pointercancel', function () { setBtn(false); });
   // a click from the keyboard or a screen reader gives a short burst
   boostBtn.addEventListener('click', function (e) { if (e.detail === 0) { go(); setBtn(true); setTimeout(function () { setBtn(false); }, 600); } });
+  function syncBomb() {
+    var s = S && S.snakes[0], has = !!(s && s.alive && (s.bomb || s.fuse > 0));
+    bombBtn.classList.toggle('is-visible', has);
+    bombBtn.classList.toggle('is-fuse', !!(s && s.fuse > 0));
+    bombBtn.disabled = !!(s && s.fuse > 0);
+  }
+  function detonate() {
+    if (!S || !S.snakes[0].alive) return;
+    if (E.startBomb(S, 0)) { C.feedback('good'); syncBomb(); draw(); }
+  }
+  bombBtn.addEventListener('pointerdown', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    C.audio.unlock(); go(); detonate();
+  });
+  bombBtn.addEventListener('click', function (e) { if (e.detail === 0) detonate(); });
 
   function keyOf(e) {
     if (e.key === 'ArrowLeft' || C.keyIs(e, 'a')) return 'l';
@@ -870,6 +982,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
       if (e.key === ' ' && e.target && e.target.closest && e.target.closest('button') && e.target !== boostBtn) return;
       keys[k] = true; mouse = null; go(); e.preventDefault();
     } else if (C.keyIs(e, 'r') && !e.repeat) { e.preventDefault(); newRun(); }
+    else if (C.keyIs(e, 'b') && !e.repeat) { e.preventDefault(); detonate(); }
   });
   window.addEventListener('keyup', function (e) { var k = keyOf(e); if (k) keys[k] = false; });
 
@@ -960,12 +1073,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
     g.strokeStyle = P.wallGlow; g.lineWidth = 60; g.beginPath(); g.arc(0, 0, E.R - 30, 0, Math.PI * 2); g.stroke();
     g.strokeStyle = P.wall; g.lineWidth = P === THEMES.eink ? 14 : 6; g.beginPath(); g.arc(0, 0, E.R, 0, Math.PI * 2); g.stroke();
     drawFood(g, x0, x1, y0, y1, now);
+    drawPowerups(g, x0, x1, y0, y1, now);
     for (var i = S.snakes.length - 1; i >= 0; i--) {
       var s = S.snakes[i];
       if (s.alive) drawSnake(g, s, i === 0 ? P.player : P.bots[s.col % P.bots.length], x0, x1, y0, y1);
     }
+    drawBlasts(g);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     hud(g, w, h);
+    syncBomb();
   }
 
   function drawFood(g, x0, x1, y0, y1, now) {
@@ -987,11 +1103,56 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
     }
   }
 
+  function drawPowerups(g, x0, x1, y0, y1, now) {
+    for (var i = 0; i < S.powerups.length; i++) {
+      var p = S.powerups[i];
+      if (p.x < x0 - 30 || p.x > x1 + 30 || p.y < y0 - 30 || p.y > y1 + 30) continue;
+      var def = E.POWERUPS[p.type];
+      if (!def) continue;
+      var pulse = 1 + 0.08 * Math.sin(now / 260 + p.a);
+      g.globalAlpha = 0.22; g.fillStyle = def.color;
+      g.beginPath(); g.arc(p.x, p.y, 20 * pulse, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = 1; g.beginPath(); g.arc(p.x, p.y, 10, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(255,255,255,.95)'; g.fillStyle = '#FFFFFF'; g.lineWidth = 2;
+      if (p.type === 'helmet') {
+        g.beginPath(); g.moveTo(p.x, p.y - 7); g.lineTo(p.x + 5, p.y - 4); g.lineTo(p.x + 5, p.y + 1);
+        g.quadraticCurveTo(p.x + 5, p.y + 6, p.x, p.y + 8); g.quadraticCurveTo(p.x - 5, p.y + 6, p.x - 5, p.y + 1);
+        g.lineTo(p.x - 5, p.y - 4); g.closePath(); g.stroke();
+      } else if (p.type === 'bomb') {
+        g.fillStyle = '#2A0B12'; g.beginPath(); g.arc(p.x, p.y + 1, 5.5, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.moveTo(p.x + 3, p.y - 4); g.quadraticCurveTo(p.x + 7, p.y - 8, p.x + 2, p.y - 10); g.stroke();
+        g.fillStyle = '#FFF3A6'; g.beginPath(); g.arc(p.x + 2, p.y - 10, 2, 0, Math.PI * 2); g.fill();
+      } else if (p.type === 'pill') {
+        g.save(); g.translate(p.x, p.y); g.rotate(-0.6);
+        g.beginPath();
+        if (g.roundRect) g.roundRect(-7, -4, 14, 8, 4); else g.rect(-7, -4, 14, 8);
+        g.fill(); g.restore();
+      } else {
+        g.beginPath(); g.moveTo(p.x, p.y - 7); g.lineTo(p.x + 7, p.y); g.lineTo(p.x, p.y + 7); g.lineTo(p.x - 7, p.y); g.closePath(); g.stroke();
+      }
+      // blink before it fades away
+      if (p.t < 180 && Math.floor(p.t / 10) % 2 === 0) {
+        g.globalAlpha = 0.35; g.fillStyle = P.out;
+        g.beginPath(); g.arc(p.x, p.y, 12, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+      }
+    }
+  }
+
+  function drawBlasts(g) {
+    for (var i = 0; i < S.blasts.length; i++) {
+      var b = S.blasts[i], p = 1 - b.t / 24;
+      g.globalAlpha = (1 - p) * 0.65; g.strokeStyle = P.wall; g.lineWidth = 8 * (1 - p) + 2;
+      g.beginPath(); g.arc(b.x, b.y, b.r * (0.35 + p * 0.9), 0, Math.PI * 2); g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+
   function drawSnake(g, s, col, x0, x1, y0, y1) {
     var p = s.pts, n = p.length, i, seen = false;
     for (i = 0; i < n && !seen; i += 8) seen = p[i] > x0 - 40 && p[i] < x1 + 40 && p[i + 1] > y0 - 40 && p[i + 1] < y1 + 40;
     if (!seen) return;
     var r = E.radius(s.len), b = prev.get(s), al = alpha, bn = b ? b.n : 0, ba = b ? b.a : null;
+    var baseA = s.invisible > 0 ? (s === S.snakes[0] ? 0.35 : 0.12) : 1;
     // one path from the tail to the head, stroked a few times: cheaper than a circle a
     // segment and no blur, so a long snake costs a handful of draw calls
     g.beginPath();
@@ -1001,7 +1162,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
       if (i === n - 2) g.moveTo(x, y); else g.lineTo(x, y);
     }
     g.lineCap = 'round'; g.lineJoin = 'round';
-    if (s.boost) { g.globalAlpha = 0.28; g.strokeStyle = col; g.lineWidth = r * 2 + 12; g.stroke(); g.globalAlpha = 1; }
+    // a lit bomb flashes faster as its fuse burns down
+    if (s.fuse > 0) {
+      var fl = 0.25 + 0.75 * Math.abs(Math.sin((E.FUSE - s.fuse) * 0.35));
+      g.globalAlpha = fl; g.strokeStyle = '#FF3B5C'; g.lineWidth = r * 2 + 14; g.stroke();
+      g.globalAlpha = baseA;
+    }
+    if (s.boost) { g.globalAlpha = 0.28 * baseA; g.strokeStyle = col; g.lineWidth = r * 2 + 12; g.stroke(); g.globalAlpha = baseA; }
     var hollow = P === THEMES.eink && col !== P.player;
     g.strokeStyle = EDGE[col]; g.lineWidth = r * 2 + (hollow ? 8 : 2.5); g.stroke();
     g.strokeStyle = col; g.lineWidth = r * 2; g.stroke();
@@ -1020,6 +1187,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
     var pr = er * 0.55, pd = er * 0.4;
     g.moveTo(ex1 + ca * pd + pr, ey1 + sa * pd); g.arc(ex1 + ca * pd, ey1 + sa * pd, pr, 0, Math.PI * 2);
     g.moveTo(ex2 + ca * pd + pr, ey2 + sa * pd); g.arc(ex2 + ca * pd, ey2 + sa * pd, pr, 0, Math.PI * 2); g.fill();
+    if (s.helmet) {
+      g.globalAlpha = baseA; g.strokeStyle = '#FFD24F'; g.lineWidth = 3;
+      g.beginPath(); g.arc(hx, hy, r * 1.55, 0, Math.PI * 2); g.stroke();
+    }
+    g.globalAlpha = 1;
   }
 
   function hud(g, w, h) {
@@ -1033,6 +1205,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
     g.fillText(C.t('lenN', { n: C.num(Math.floor(pl.alive ? pl.len : E.score(S))) }), 14, 12);
     var best = dailyDate ? dailyBest() : (C.stats.getBest('wrigglers', S.level) || 0);
     if (best) { g.fillStyle = P.dim; g.font = '700 ' + Math.round(big * 0.6) + 'px ' + font; g.fillText(C.t(dailyDate ? 'bestToday' : 'bestN', { n: C.num(best) }), 14, 16 + big); }
+    // active perks, so the player can see what is in hand
+    var py = 16 + big + (best ? Math.round(big * 0.6) + 6 : 0);
+    var perks = [];
+    if (pl.helmet) perks.push({ t: C.t('helmet'), c: '#FFD24F' });
+    if (pl.bomb || pl.fuse > 0) perks.push({ t: C.t(pl.fuse > 0 ? 'bombFuse' : 'bomb'), c: '#FF6B6B' });
+    if (pl.invisible > 0) perks.push({ t: C.t('invisible') + ' ' + Math.ceil(pl.invisible / 60) + 's', c: '#B98CFF' });
+    g.font = '700 ' + Math.round(big * 0.52) + 'px ' + font;
+    for (var pi = 0; pi < perks.length; pi++) { g.fillStyle = perks[pi].c; g.fillText(perks[pi].t, 14, py); py += Math.round(big * 0.64); }
     // the mini-map: the arena, the other heads, and you
     var mr = Math.round(Math.max(30, Math.min(52, Math.min(w, h) * 0.1))), mx = 14 + mr, my = h - 14 - mr, q = mr / E.R;
     g.fillStyle = P.mapFill; g.strokeStyle = P.mapLine; g.lineWidth = 1.5;
@@ -1040,7 +1220,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
     g.fillStyle = P.mapBot; g.beginPath();
     for (var i = 1; i < S.snakes.length; i++) {
       var s = S.snakes[i];
-      if (!s.alive) continue;
+      if (!s.alive || s.invisible > 0) continue;
       var rr = 1.2 + Math.min(2.5, s.len / 120);
       g.moveTo(mx + s.pts[0] * q + rr, my + s.pts[1] * q); g.arc(mx + s.pts[0] * q, my + s.pts[1] * q, rr, 0, Math.PI * 2);
     }
@@ -1130,7 +1310,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = WrigglersE
       body: [
         el('p', { class: 'ch-dim', text: C.t('rules') }),
         el('h3', { style: { 'margin-top': 'var(--s-4)' }, text: C.t('keyboard') }),
-        el('div', { class: 'ch-list' }, [kb('← → / A D', C.t('kSteer')), kb('Space / ↑ / W', C.t('kBoost')), kb('R', C.t('kAgain'))])
+        el('div', { class: 'ch-list' }, [kb('← → / A D', C.t('kSteer')), kb('Space / ↑ / W', C.t('kBoost')), kb('B', C.t('kBomb')), kb('R', C.t('kAgain'))])
       ],
       actions: [{ label: C.t('tutorial'), onClick: function () { ctx.showTutorial(TUT); } }, { label: C.t('done'), kind: 'primary' }]
     });

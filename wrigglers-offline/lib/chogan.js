@@ -1,7 +1,7 @@
 /* ===========================================================================
-   چوگان — هسته‌ی مشترک اپ
-   جاوااسکریپت خام، بدون وابستگی، بدون مرحله‌ی بیلد.
-   هر چیزی که بین بازی‌ها مشترک است فقط اینجا زندگی می‌کند.
+   Chogan — shared app core
+   Plain JavaScript, no dependencies, no build step.
+   Everything shared between games lives only here.
    =========================================================================== */
 (function (global) {
   'use strict';
@@ -24,7 +24,7 @@
   }
   raiseDensity(global, global.navigator && global.navigator.userAgent, 2);
 
-  /* ======================================================= ابزار کوچک */
+  /*  ======================================================= Small helpers  */
 
   function el(tag, props, kids) {
     var n = document.createElement(tag);
@@ -62,9 +62,9 @@
   Chogan.$$ = $$;
   Chogan.clamp = clamp;
 
-  /* ============================================ تصادف قطعی و بذر روز */
+  /*  ============================================ Deterministic RNG and daily seed  */
 
-  // درهم‌سازی رشته به عدد ۳۲ بیتی. برای ساختن بذر از متن.
+  // Hash a string to a 32-bit number. Used to make a seed from text.
   function hash32(str) {
     var h = 2166136261 >>> 0;
     for (var i = 0; i < str.length; i++) {
@@ -74,7 +74,7 @@
     return h >>> 0;
   }
 
-  // mulberry32 — کوچک، سریع، قطعی. برای پازل روزانه و نقشه‌ها.
+  // mulberry32 — small, fast, deterministic. For daily puzzles and maps.
   function rng(seed) {
     var a = (typeof seed === 'string' ? hash32(seed) : (seed >>> 0)) || 1;
     var f = function () {
@@ -110,7 +110,7 @@
   Chogan.dateKey = dateKey;
   Chogan.keyToDate = keyToDate;
 
-  // بذر قطعی چالش روزانه. برای همه‌ی کاربران در یک روز یکسان است.
+  // Deterministic daily-challenge seed. The same for every player on a given day.
   Chogan.daily = function (gameId, date) {
     var key = typeof date === 'string' ? date : dateKey(date);
     var seed = hash32('chogan|' + gameId + '|' + key);
@@ -131,7 +131,7 @@
     return r < 0.4 ? 'sun' : r < 0.6 ? 'rain' : r < 0.75 ? 'snow' : 'night';
   };
 
-  /* ================================================== ذخیره‌سازی محلی */
+  /*  ================================================== Local storage  */
 
   var memFallback = {};
   var lsOk = (function () {
@@ -147,7 +147,7 @@
     var out = [];
     try {
       if (lsOk) for (var i = 0; i < global.localStorage.length; i++) out.push(global.localStorage.key(i));
-    } catch (e) { /* بی‌خیال */ }
+    } catch (e) { /*  ignore  */ }
     return out;
   }
   // Read before anything below writes a setting: a cloud restore in Chogan Plus (#702) is
@@ -209,12 +209,12 @@
   function rawSet(key, val) {
     if (restoredElsewhere()) return;
     memFallback[key] = val;
-    try { if (lsOk) global.localStorage.setItem(key, val); } catch (e) { /* پر یا خصوصی */ }
+    try { if (lsOk) global.localStorage.setItem(key, val); } catch (e) { /*  full or private  */ }
   }
   function rawDel(key) {
     if (restoredElsewhere()) return;
     delete memFallback[key];
-    try { if (lsOk) global.localStorage.removeItem(key); } catch (e) { /* بی‌خیال */ }
+    try { if (lsOk) global.localStorage.removeItem(key); } catch (e) { /*  ignore  */ }
   }
   if (global.addEventListener) {
     global.addEventListener('storage', function (e) {
@@ -222,9 +222,9 @@
     });
   }
 
-  // هر بازی فقط از راه این پوشش به ذخیره‌سازی دست می‌زند.
-  // پیشوند اجباری است تا بازی‌ها داده‌ی هم را خراب نکنند.
-  // localStorage.clear در کل اپ ممنوع است چون ذخیره‌ی همه را می‌سوزاند.
+  // Every game reaches storage only through this wrapper.
+  // The prefix is mandatory so games cannot corrupt each other's data.
+  // localStorage.clear is banned across the app: it wipes every saved game.
   Chogan.storage = function (id) {
     var pre = NS + '.' + id + '.';
     return {
@@ -236,7 +236,7 @@
         try { return JSON.parse(raw); } catch (e) { return def === undefined ? null : def; }
       },
       set: function (key, val) {
-        try { rawSet(pre + key, JSON.stringify(val)); } catch (e) { /* حلقه یا حجم */ }
+        try { rawSet(pre + key, JSON.stringify(val)); } catch (e) { /*  cycle or quota  */ }
         return val;
       },
       remove: function (key) { rawDel(pre + key); },
@@ -254,7 +254,7 @@
         for (var m in memFallback) if (m.indexOf(pre) === 0) return true;
         return false;
       },
-      // پاک کردن کامل داده‌ی همین بازی. فقط از تنظیمات صدا زده می‌شود.
+      // Wipe all data for this game. Called only from settings.
       wipe: function () {
         var keys = [];
         try {
@@ -264,7 +264,7 @@
               if (k && k.indexOf(pre) === 0) keys.push(k);
             }
           }
-        } catch (e) { /* بی‌خیال */ }
+        } catch (e) { /*  ignore  */ }
         for (var m in memFallback) if (m.indexOf(pre) === 0) keys.push(m);
         for (var j = 0; j < keys.length; j++) rawDel(keys[j]);
       }
@@ -274,7 +274,7 @@
   var appStore = Chogan.storage(APP);
   Chogan.store = appStore;
 
-  /* ============================================ نسخه‌ی قالب ذخیره‌سازی */
+  /*  ============================================ Storage schema version  */
 
   // 1.0.0 promises that an update never loses a player's progress, and the saved shapes
   // are plain JSON with nothing to say which release wrote them. SCHEMA numbers the shape
@@ -421,32 +421,10 @@
   }, SCHEMA, MIGRATIONS);
   Chogan.schema = { version: SCHEMA, result: schemaResult, steps: MIGRATIONS };
 
-  /* ========================================================= وضعیت اپ */
+  /* ========================================================= App state */
 
-  // زبان پیش‌فرض از خود دستگاه. فارسی زبان اول پروژه است ولی روی گوشی
-  // انگلیسی، صفحه‌ی خوشامد فارسی باز می‌شد. کاربر در همان صفحه و بعد هم در
-  // تنظیمات می‌تواند عوضش کند. همان قاعده‌ای که لیبل لانچر با values-fa دارد.
-  function deviceLang() {
-    try {
-      var l = ((global.navigator.languages && global.navigator.languages[0]) || global.navigator.language || '').toLowerCase();
-      if (/^fa\b|^fa-/.test(l)) return 'fa';
-      // فقط چینی ساده‌شده ترجمه داریم، پس zh-TW و zh-HK به انگلیسی می‌روند
-      if (l === 'zh' || /^zh-(cn|sg|hans)/.test(l)) return 'zh';
-      if (/^de\b|^de-/.test(l)) return 'de';
-      if (/^es\b|^es-/.test(l)) return 'es';
-      if (/^pl\b|^pl-/.test(l)) return 'pl';
-      if (/^fr\b|^fr-/.test(l)) return 'fr';
-      if (/^ar\b|^ar-/.test(l)) return 'ar';
-      if (/^hi\b|^hi-/.test(l)) return 'hi';
-      if (/^ru\b|^ru-/.test(l)) return 'ru';
-      // Brazilian Portuguese; Portugal's pt-PT reads it far more easily than English
-      if (/^pt\b|^pt-/.test(l)) return 'pt';
-      if (/^it\b|^it-/.test(l)) return 'it';
-      if (/^el\b|^el-/.test(l)) return 'el';
-      if (/^ca\b|^ca-/.test(l)) return 'ca';
-      return 'en';
-    } catch (e) { return 'fa'; }
-  }
+  // The app ships in English only.
+  function deviceLang() { return 'en'; }
 
   var DEFAULT_SETTINGS = {
     lang: deviceLang(),
@@ -491,8 +469,8 @@
 
   var state = {
     settings: Object.assign({}, DEFAULT_SETTINGS, appStore.get('settings', {})),
-    // شناسه‌ی ناشناس تصادفی. الان هیچ‌جا فرستاده نمی‌شود؛
-    // فقط برای اینکه اگر روزی همگام‌سازی آمد، مدل داده عوض نشود.
+    // Random anonymous id. It is not sent anywhere yet;
+    // it exists so the data model need not change if sync arrives one day.
     profile: Object.assign({ name: '', country: '', uid: '' }, appStore.get('profile', {})),
     coins: appStore.get('coins', 0),
     unlocks: appStore.get('unlocks', []),
@@ -551,9 +529,9 @@
   if (!state.profile.uid) { state.profile.uid = randomId(); appStore.set('profile', state.profile); }
   Chogan.state = state;
 
-  // برگشت از bfcache جاوااسکریپت را دوباره اجرا نمی‌کند، پس وضعیت درون‌حافظه
-  // از چیزی که صفحه‌ی بازی در حافظه‌ی محلی نوشته عقب می‌ماند. شیء state سر
-  // جایش تازه می‌شود، نه جایگزین، چون همه‌جا به همین ارجاع چسبیده‌اند.
+  // Returning from the bfcache does not re-run JavaScript, so in-memory state
+  // falls behind what a game page wrote to local storage. The state object is
+  // refreshed in place, not replaced, because everything holds this reference.
   Chogan.reloadState = function () {
     state.settings = Object.assign({}, DEFAULT_SETTINGS, appStore.get('settings', {}));
     state.profile = Object.assign({ name: '', country: '', uid: state.profile.uid }, appStore.get('profile', {}));
@@ -566,8 +544,8 @@
     tidyState();
   };
 
-  // قبل از هر تغییر روی داده‌ی مشترک، دوباره از حافظه می‌خوانیم تا تب یا
-  // صفحه‌ی دیگری که هم‌زمان باز است نوشته‌اش پاک نشود.
+  // Before every change to shared data we re-read storage so a tab or
+  // another page open at the same time does not lose its write.
   function mutate(key, fn) {
     var fresh = appStore.get(key, null);
     // an array where an object belongs (a crafted file, #1226) must not replace the clean value
@@ -582,34 +560,12 @@
   function saveSettings() { appStore.set('settings', state.settings); }
   function saveStats() { appStore.set('stats', state.stats); }
 
-  /* ============================================== زبان و رقم و جهت */
+  /* ============================================== Language, digits, direction */
 
-  // زبان‌های اپ. اضافه کردن زبان تازه یعنی یک ورودی اینجا و یک دیکشنری در هر
-  // فایل. کلید ترجمه‌نشده به انگلیسی برمی‌گردد، پس رشته‌ی تازه منتظر مترجم نمی‌ماند
-  // و زبان کم‌ترجمه‌شده هم قابل استفاده می‌ماند.
+  // The app ships in English only for now. Adding a language later means one entry
+  // here and one dictionary in each file; an untranslated key falls back to English.
   var LOCALES = [
-    { code: 'fa', label: 'فارسی',    dir: 'rtl', tag: 'fa',      date: 'fa-IR-u-ca-persian' },
-    { code: 'en', label: 'English',  dir: 'ltr', tag: 'en',      date: 'en-US' },
-    { code: 'zh', label: '中文', dir: 'ltr', tag: 'zh-Hans', date: 'zh-CN' },
-    { code: 'de', label: 'Deutsch',  dir: 'ltr', tag: 'de',      date: 'de-DE' },
-    { code: 'es', label: 'Español',  dir: 'ltr', tag: 'es',      date: 'es-ES' },
-    { code: 'pl', label: 'Polski',   dir: 'ltr', tag: 'pl',      date: 'pl-PL' },
-    { code: 'fr', label: 'Français', dir: 'ltr', tag: 'fr',      date: 'fr-FR' },
-    // Arabic keeps Western digits (Chogan.num converts only Persian), and so does its
-    // date format: plain `ar` would print Arabic-Indic digits beside the game's 0-9 (#855)
-    { code: 'ar', label: 'العربية',  dir: 'rtl', tag: 'ar',      date: 'ar-u-nu-latn' },
-    // Devanagari, drawn from the bundled Noto Sans Devanagari subset (#856); Western digits
-    { code: 'hi', label: 'हिन्दी',   dir: 'ltr', tag: 'hi',      date: 'hi-IN-u-nu-latn' },
-    // Cyrillic, drawn from the bundled Nunito Cyrillic face (#1065); Western digits
-    { code: 'ru', label: 'Русский',   dir: 'ltr', tag: 'ru',      date: 'ru-RU' },
-    // Brazilian Portuguese (#1091), Latin script, Nunito's Latin face covers its accents
-    { code: 'pt', label: 'Português', dir: 'ltr', tag: 'pt-BR',   date: 'pt-BR' },
-    // Italian (#1406), Latin script like Portuguese
-    { code: 'it', label: 'Italiano',  dir: 'ltr', tag: 'it',      date: 'it-IT' },
-    // Greek (#1429): Nunito has no Greek, so it is drawn from the bundled Noto Sans Greek face
-    { code: 'el', label: 'Ελληνικά',  dir: 'ltr', tag: 'el',      date: 'el-GR' },
-    // Catalan, Latin script like Italian and Portuguese
-    { code: 'ca', label: 'Català',    dir: 'ltr', tag: 'ca',      date: 'ca-ES' }
+    { code: 'en', label: 'English', dir: 'ltr', tag: 'en', date: 'en-US' }
   ];
   function localeOf(code) {
     for (var i = 0; i < LOCALES.length; i++) if (LOCALES[i].code === code) return LOCALES[i];
@@ -620,60 +576,7 @@
   Chogan.dateLocale = function () { return localeOf(state.settings.lang).date; };
 
   var STR = {
-    fa: {
-      pnSeat: 'بازیکن {n}', pnRename: 'نام بازیکن {n}', pnShared: 'این نام در همه‌ی بازی‌ها برای همین جایگاه می‌ماند.',
-      appName: 'چوگان', home: 'خانه', daily: 'روزانه', league: 'لیگ',
-      achievements: 'دستاوردها', profile: 'پروفایل', settings: 'تنظیمات',
-      play: 'بازی', resume: 'ادامه', newGame: 'بازی تازه', again: 'دوباره',
-      cardBack: 'پشت کارت', backCarpet: 'قالی', backTermeh: 'ترمه', cardSpeed: 'سرعت بازی', speedSlow: 'آرام', speedNormal: 'معمولی', speedFast: 'تند', fourColor: 'ورق چهاررنگ',
-      faceToFace: 'روبه‌رو', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'دو گوشی', duoHost: 'میزبان', duoJoin: 'مهمان', duoPick: 'یک گوشی میزبان شود و دیگری مهمان.', duoSearching: 'در جست‌وجوی گوشی دیگر…', duoConnected: 'وصل شد', duoLost: 'اتصال قطع شد؛ دوباره دنبالش می‌گردد…', duoMismatch: 'نسخه‌ی دو گوشی یکی نیست؛ هر دو را به‌روز کن', duoError: 'اتصال راه نیفتاد؛ دوباره امتحان کن', duoPermission: 'اجازه‌ی «دستگاه‌های نزدیک» داده نشده: تنظیمات ← برنامه‌ها ← چوگان پلاس ← اجازه‌ها', duoBluetooth: 'بلوتوث خاموش است؛ روشنش کن و دوباره امتحان کن',
-      seatOne: 'بازیکن یک',
-      menu: 'منو', back: 'بازگشت', undo: 'برگرداندن', close: 'بستن', cancel: 'انصراف', result: 'نتیجه', seeBoard: 'دیدن صفحه‌ی بازی',
-      saveImage: 'ذخیره‌ی عکس', copyText: 'کپی متن',
-      updateReady: 'نسخه‌ی تازه آماده است', updateNow: 'به‌روزرسانی',
-      updRow: 'به‌روزرسانی‌ها', updCheck: 'بررسی به‌روزرسانی', updChecking: 'در حال بررسی…', updLatest: 'آخرین نسخه را داری.', updNew: 'نسخه‌ی تازه‌ای آمده است.', updFailed: 'بررسی به‌روزرسانی نشد. دوباره امتحان کن.', updDownloading: 'نسخه‌ی تازه هنوز در حال دانلود است. کمی بعد دوباره امتحان کن.',
-      updStore: 'صفحه‌ی فروشگاه', updStoreNote: 'نسخه‌ی نصب‌شده‌ی شما این است. برای دیدن نسخه‌ی تازه‌تر صفحه‌ی برنامه را باز کنید.',
-      installReady: 'چوگان را مثل یک اپ نصب کن', installNow: 'نصب',
-      confirm: 'تأیید', done: 'باشه', next: 'بعدی', skip: 'رد کردن',
-      start: 'شروع', pause: 'مکث', resumeGame: 'ادامه‌ی بازی', restart: 'شروع دوباره',
-      quit: 'خروج به منو', help: 'راهنما', share: 'اشتراک‌گذاری', copied: 'در حافظه کپی شد', imageSaved: 'عکس در گالری ذخیره شد',
-      best: 'بهترین', score: 'امتیاز', time: 'زمان', coins: 'سکه',
-      newBadge: 'جدید', continueBadge: 'ادامه', todayChallenge: 'چالش روزانه',
-      todayChallengeSub: 'هر روز یک پازل تازه، یکسان برای همه',
-      won: 'بردی', lost: 'باختی', finished: 'تمام شد',
-      earned: 'به دست آوردی', weeklyPoints: 'امتیاز هفته', tier: 'رده',
-      promoted: 'صعود کردی', demoted: 'سقوط کردی', stayed: 'در رده ماندی',
-      bronze: 'برنز', silver: 'نقره', gold: 'طلا', diamond: 'الماس', legend: 'افسانه',
-      seasonEnds: 'پایان فصل', days: 'روز', hours: 'ساعت', minutes: 'دقیقه',
-      rank: 'رتبه', points: 'امتیاز', you: 'تو',
-      playIn: 'پلی گیمز: {name}', playOut: 'پلی گیمز: وارد نشده‌ای', playSignIn: 'ورود',
-      offlineRivals: 'حریف‌های آفلاین، ساخته‌شده روی همین دستگاه',
-      playBoard: 'جدول هفته', playBoardIn: 'بازیکن‌های واقعی در پلی گیمز. امتیاز این هفته‌ات آن‌جا فرستاده می‌شود.', playBoardOut: 'برای دیدن بازیکن‌های واقعی وارد پلی گیمز شو.', playSeeAll: 'همه در پلی گیمز', playBoardEmpty: 'هنوز کسی این هفته امتیاز نگرفته.',
-      streak: 'پیوستگی', dayStreak: 'روز پیوسته', locked: 'قفل',
-      unlockedAt: 'باز شد', totalPlays: 'بازی', playTime: 'زمان بازی', thisWeek: 'این هفته', lastWeek: 'هفته‌ی قبل', weekMinutes: 'زمان بازی (دقیقه)', weekWins: 'برد', weekDays: 'روز بازی', weekGames: 'بازی‌های مختلف',
-      language: 'زبان', theme: 'تم', themeAuto: 'خودکار', themeLight: 'روشن', themeDark: 'تاریک', motion: 'انیمیشن', motionAuto: 'خودکار', motionOn: 'روشن', motionOff: 'خاموش',
-      colors: 'رنگ‌بندی', colorsDefault: 'پیش‌فرض', colorsPaper: 'کاغذ کاهی', colorsSlate: 'خاکستری سرد', colorsForest: 'جنگل', colorsRose: 'گلبهی', colorsContrast: 'کنتراست بالا', colorsEink: 'جوهر الکترونیک',
-      pattern: 'پس‌زمینه‌ی منو', patternNone: 'ساده', patternDots: 'نقطه‌ها', patternStripes: 'راه‌راه', patternLattice: 'شبکه‌ی مورب', patternGrid: 'شطرنجی', patternWaves: 'موج', patternRings: 'حلقه‌ها',
-      sfx: 'افکت صوتی', music: 'موسیقی', haptics: 'لرزش', keepAwake: 'روشن ماندن صفحه',
-      resetGame: 'بازنشانی داده‌ی بازی', resetAsk: 'داده‌ی این بازی کامل پاک شود؟',
-      resetWarn: 'این کار برگشت ندارد.', resetDone: 'پاک شد',
-      about: 'درباره', version: 'نسخه', commitHash: 'کامیت', source: 'کد منبع', license: 'مجوز',
-      issuesList: 'گزارش‌ها و پیشنهادها', reportForm: 'گزارش مشکل یا پیشنهاد', reportNote: 'فرم ما در مرورگر باز می‌شود و گزارش یا پیشنهادت را برایمان ثبت می‌کند.',
-      aboutText: 'رایگان، متن‌باز، بدون تبلیغ، بدون ردیاب، کاملاً آفلاین.',
-      appNamePlus: 'چوگان پلاس', aboutTextPlus: 'رایگان، بدون تبلیغ، بدون خرید درون‌برنامه‌ای. همه‌ی بازی‌ها بدون اینترنت هم کار می‌کنند.',
-      name: 'نام', country: 'کشور', optional: 'اختیاری',
-      hint: 'راهنمایی', hints: 'راهنمایی', notEnoughCoins: 'سکه کافی نداری', hintUsed: 'راهنمایی گرفتی',
-      coinsEarned: 'سکه گرفتی', playToEarn: 'یک دور بازی کن تا سکه بگیری',
-      originT: 'خاستگاه', wikipedia: 'ویکی‌پدیا', keyboard: 'کیبورد', difficulty: 'سختی',
-      fullscreen: 'تمام‌صفحه', exitFullscreen: 'خروج از تمام‌صفحه',
-      easy: 'آسان', medium: 'متوسط', hard: 'سخت', expert: 'خبره',
-      today: 'امروز', dailyDone: 'امروز را زدی', dailyOpen: 'هنوز نزدی',
-      noAchievements: 'هنوز دستاوردی نگرفتی', emptyDaily: 'برای این روز چیزی ثبت نشده',
-      sun: 'ی', mon: 'د', tue: 'س', wed: 'چ', thu: 'پ', fri: 'ج', sat: 'ش',
-      unlocks: 'تم‌ها و شخصیت‌ها', unlockCost: 'باز کردن', owned: 'باز شده', apply: 'انتخاب',
-      tutorial: 'آموزش', gotIt: 'فهمیدم', stars: 'ستاره'
-    },
+
     en: {
       pnSeat: 'Player {n}', pnRename: 'Player {n} name', pnShared: 'This name is kept for this seat in every game.',
       appName: 'Chogan', home: 'Home', daily: 'Daily', league: 'League',
@@ -727,656 +630,8 @@
       sun: 'S', mon: 'M', tue: 'T', wed: 'W', thu: 'T', fri: 'F', sat: 'S',
       unlocks: 'Themes and characters', unlockCost: 'Unlock', owned: 'Unlocked', apply: 'Select',
       tutorial: 'How to play', gotIt: 'Got it', stars: 'stars'
-    },
-    pl: {
-      pnSeat: 'Gracz {n}', pnRename: 'Imię gracza {n}', pnShared: 'To imię zostaje dla tego miejsca we wszystkich grach.',
-      appName: 'Chogan', home: 'Główna', daily: 'Dziennie', league: 'Liga',
-      achievements: 'Osiągnięcia', profile: 'Profil', settings: 'Ustawienia',
-      play: 'Graj', resume: 'Wznów', newGame: 'Nowa gra', again: 'Jeszcze raz',
-      cardBack: 'Rewers karty', backCarpet: 'Dywan', backTermeh: 'Termeh', cardSpeed: 'Prędkość', speedSlow: 'Wolno', speedNormal: 'Normalnie', speedFast: 'Szybko', fourColor: 'Talia czterokolorowa',
-      faceToFace: 'Twarzą w twarz', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'Dwa telefony', duoHost: 'Gospodarz', duoJoin: 'Dołącz', duoPick: 'Jeden telefon jest gospodarzem, drugi dołącza.', duoSearching: 'Szukam drugiego telefonu…', duoConnected: 'Połączono', duoLost: 'Połączenie przerwane; szukam ponownie…', duoMismatch: 'Telefony mają różne wersje; zaktualizuj oba', duoError: 'Nie udało się połączyć; spróbuj ponownie', duoPermission: 'Brak uprawnienia do urządzeń w pobliżu: Ustawienia → Aplikacje → Chogan Plus → Uprawnienia', duoBluetooth: 'Bluetooth jest wyłączony; włącz go i spróbuj ponownie',
-      seatOne: 'Gracz 1',
-      menu: 'Menu', back: 'Wstecz', undo: 'Cofnij', close: 'Zamknij', cancel: 'Anuluj', result: 'Wynik', seeBoard: 'Zobacz planszę',
-      saveImage: 'Zapisz obraz', copyText: 'Kopiuj tekst',
-      updateReady: 'Nowa wersja jest gotowa', updateNow: 'Aktualizuj',
-      updRow: 'Aktualizacje', updCheck: 'Sprawdź aktualizacje', updChecking: 'Sprawdzanie…', updLatest: 'Masz najnowszą wersję.', updNew: 'Jest nowa wersja.', updFailed: 'Nie udało się sprawdzić aktualizacji. Spróbuj ponownie.', updDownloading: 'Nowa wersja nadal się pobiera. Spróbuj za minutę.',
-      updStore: 'Otwórz stronę w sklepie', updStoreNote: 'To jest zainstalowana wersja. Otwórz stronę aplikacji, aby sprawdzić, czy jest nowsza.',
-      installReady: 'Zainstaluj Chogan jako aplikację', installNow: 'Zainstaluj',
-      confirm: 'Potwierdź', done: 'Gotowe', next: 'Dalej', skip: 'Pomiń',
-      start: 'Start', pause: 'Pauza', resumeGame: 'Wznów', restart: 'Zrestartuj',
-      quit: 'Wyjdź do menu', help: 'Pomoc', share: 'Udostępnij', copied: 'Skopiowano do schowka', imageSaved: 'Zapisano w galerii',
-      best: 'Najlepszy', score: 'Wynik', time: 'Czas', coins: 'Monety',
-      newBadge: 'Nowe', continueBadge: 'Wznów', todayChallenge: 'Wyzwanie dnia',
-      todayChallengeSub: 'Codziennie nowa łamigłówka, taka sama dla wszystkich',
-      won: 'Wygrana', lost: 'Przegrana', finished: 'Ukończono',
-      earned: 'Zdobyte', weeklyPoints: 'Punkty tygodniowe', tier: 'Ranga',
-      promoted: 'Awans', demoted: 'Spadek', stayed: 'Utrzymanie rangi',
-      bronze: 'Brąz', silver: 'Srebro', gold: 'Złoto', diamond: 'Diament', legend: 'Legenda',
-      seasonEnds: 'Koniec sezonu za', days: 'd', hours: 'g', minutes: 'm',
-      rank: 'Miejsce', points: 'Punkty', you: 'Ty',
-      playIn: 'Play Games: {name}', playOut: 'Play Games: nie zalogowano', playSignIn: 'Zaloguj',
-      offlineRivals: 'Przeciwnicy offline, generowani na tym urządzeniu',
-      playBoard: 'Ranking tygodnia', playBoardIn: 'Prawdziwi gracze w Grach Google Play. Twoje punkty z tego tygodnia trafiają tam.', playBoardOut: 'Zaloguj się do Gier Play, aby zobaczyć prawdziwych graczy.', playSeeAll: 'Wszyscy w Grach Play', playBoardEmpty: 'W tym tygodniu nikt jeszcze nie ma punktów.',
-      streak: 'Seria', dayStreak: 'dni z rzędu', locked: 'Zablokowane',
-      unlockedAt: 'Odblokowano', totalPlays: 'Rozegrane gry', playTime: 'Czas gry', thisWeek: 'Ten tydzień', lastWeek: 'Poprzedni tydzień', weekMinutes: 'Czas gry (min)', weekWins: 'Wygrane', weekDays: 'Dni gry', weekGames: 'Różne gry',
-      language: 'Język', theme: 'Motyw', themeAuto: 'Automatyczny', themeLight: 'Jasny', themeDark: 'Ciemny', motion: 'Animacje', motionAuto: 'Auto', motionOn: 'Włączone', motionOff: 'Wyłączone',
-      colors: 'Kolorystyka', colorsDefault: 'Domyślny', colorsPaper: 'Ciepły papier', colorsSlate: 'Chłodny łupek', colorsForest: 'Las', colorsRose: 'Róż', colorsContrast: 'Wysoki kontrast', colorsEink: 'E-papier',
-      pattern: 'Tło menu', patternNone: 'Gładkie', patternDots: 'Kropki', patternStripes: 'Paski', patternLattice: 'Kratka ukośna', patternGrid: 'Siatka', patternWaves: 'Fale', patternRings: 'Kółka',
-      sfx: 'Efekty dźwiękowe', music: 'Muzyka', haptics: 'Wibracje', keepAwake: 'Nie wygaszaj ekranu',
-      resetGame: 'Resetuj dane gry', resetAsk: 'Usunąć wszystkie dane tej gry?',
-      resetWarn: 'Tej operacji nie można cofnąć.', resetDone: 'Usunięto',
-      about: 'O aplikacji', version: 'Wersja', source: 'Kod źródłowy', commitHash: 'commit', license: 'Licencja',
-      issuesList: 'Zgłoszenia i pomysły', reportForm: 'Zgłoś problem lub pomysł', reportNote: 'Nasz formularz otwiera się w przeglądarce i przekazuje nam twoje zgłoszenie lub pomysł.',
-      aboutText: 'Darmowa, otwartoźródłowa, bez reklam, bez śledzenia, w pełni offline.',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: 'Darmowa, bez reklam, bez zakupów w aplikacji. Wszystkie gry działają też offline.',
-      name: 'Nazwa', country: 'Kraj', optional: 'opcjonalnie',
-      hint: 'Wskazówka', hints: 'Wskazówki', notEnoughCoins: 'Za mało monet', hintUsed: 'Użyto wskazówki',
-      coinsEarned: 'zdobyte monety', playToEarn: 'Zagraj rundę, aby zdobyć monety',
-      originT: 'Pochodzenie', wikipedia: 'Wikipedia', keyboard: 'Klawiatura', difficulty: 'Poziom trudności',
-      fullscreen: 'Pełny ekran', exitFullscreen: 'Zamknij pełny ekran',
-      easy: 'Łatwy', medium: 'Średni', hard: 'Trudny', expert: 'Ekspert',
-      today: 'Dzisiaj', dailyDone: 'Ukończone dzisiaj', dailyOpen: 'Jeszcze niegrane',
-      emptyDaily: 'Brak zapisów z tego dnia', noAchievements: 'Brak osiągnięć',
-      sun: 'N', mon: 'P', tue: 'W', wed: 'Ś', thu: 'C', fri: 'P', sat: 'S',
-      unlocks: 'Motywy i postacie', unlockCost: 'Odblokuj', owned: 'Odblokowane', apply: 'Wybierz',
-      tutorial: 'Jak grać', gotIt: 'Rozumiem', stars: 'gwiazdki'
-    },
-    fr: {
-      pnSeat: 'Joueur {n}', pnRename: 'Nom du joueur {n}', pnShared: 'Ce nom est gardé pour cette place dans tous les jeux.',
-      appName: 'Chogan', home: 'Accueil', daily: 'Défi', league: 'Ligue',
-      achievements: 'Trophées', profile: 'Profil', settings: 'Réglages',
-      play: 'Jouer', resume: 'Reprendre', newGame: 'Nouvelle partie', again: 'Rejouer',
-      cardBack: 'Dos des cartes', backCarpet: 'Tapis', backTermeh: 'Termeh', cardSpeed: 'Vitesse', speedSlow: 'Lente', speedNormal: 'Normale', speedFast: 'Rapide', fourColor: 'Cartes en quatre couleurs',
-      faceToFace: 'Face à face', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'Deux téléphones', duoHost: 'Héberger', duoJoin: 'Rejoindre', duoPick: 'Un téléphone héberge, l’autre rejoint.', duoSearching: 'Recherche de l’autre téléphone…', duoConnected: 'Connecté', duoLost: 'Connexion perdue ; nouvelle recherche…', duoMismatch: 'Les deux téléphones n’ont pas la même version ; mets-les à jour', duoError: 'Connexion impossible ; réessaie', duoPermission: 'L’autorisation Appareils à proximité est désactivée : Paramètres → Applications → Chogan Plus → Autorisations', duoBluetooth: 'Le Bluetooth est désactivé ; active-le et réessaie',
-      seatOne: 'Joueur 1',
-      menu: 'Menu', back: 'Retour', undo: 'Annuler', close: 'Fermer', cancel: 'Annuler', result: 'Résultat', seeBoard: 'Voir le plateau',
-      saveImage: 'Enregistrer l’image', copyText: 'Copier le texte',
-      updateReady: 'Une nouvelle version est prête', updateNow: 'Mettre à jour',
-      updRow: 'Mises à jour', updCheck: 'Chercher des mises à jour', updChecking: 'Vérification…', updLatest: 'Tu as la dernière version.', updNew: 'Une nouvelle version est disponible.', updFailed: 'Impossible de vérifier les mises à jour. Réessaie.', updDownloading: 'La nouvelle version se télécharge encore. Réessaie dans une minute.',
-      updStore: 'Ouvrir la page de la boutique', updStoreNote: 'Voici la version installée. Ouvre la page de l’appli pour voir s’il en existe une plus récente.',
-      installReady: 'Installer Chogan comme une appli', installNow: 'Installer',
-      confirm: 'Confirmer', done: 'OK', next: 'Suivant', skip: 'Passer',
-      start: 'Démarrer', pause: 'Pause', resumeGame: 'Reprendre', restart: 'Recommencer',
-      quit: 'Retour au menu', help: 'Aide', share: 'Partager', copied: 'Copié dans le presse-papiers', imageSaved: 'Enregistrée dans ta galerie',
-      best: 'Record', score: 'Score', time: 'Temps', coins: 'Pièces',
-      newBadge: 'Nouveau', continueBadge: 'Reprendre', todayChallenge: 'Défi du jour',
-      todayChallengeSub: 'Un nouveau puzzle chaque jour, le même pour tous',
-      won: 'Gagné', lost: 'Perdu', finished: 'Terminé',
-      earned: 'Tu as gagné', weeklyPoints: 'Points de la semaine', tier: 'Rang',
-      promoted: 'Promu', demoted: 'Relégué', stayed: 'Rang maintenu',
-      bronze: 'Bronze', silver: 'Argent', gold: 'Or', diamond: 'Diamant', legend: 'Légende',
-      seasonEnds: 'Fin de saison dans', days: 'j', hours: 'h', minutes: 'min',
-      rank: 'Place', points: 'Points', you: 'Toi',
-      playIn: 'Play Jeux : {name}', playOut: 'Play Jeux : non connecté', playSignIn: 'Se connecter',
-      offlineRivals: 'Rivaux hors ligne, générés sur cet appareil',
-      playBoard: 'Classement de la semaine', playBoardIn: 'De vrais joueurs sur Google Play Jeux. Tes points de la semaine y sont envoyés.', playBoardOut: 'Connecte-toi à Play Jeux pour voir de vrais joueurs.', playSeeAll: 'Tout voir dans Play Jeux', playBoardEmpty: 'Aucun score cette semaine.',
-      streak: 'Série', dayStreak: 'jours d’affilée', locked: 'Verrouillé',
-      unlockedAt: 'Débloqué', totalPlays: 'Parties', playTime: 'Temps de jeu', thisWeek: 'Cette semaine', lastWeek: 'Semaine dernière', weekMinutes: 'Temps de jeu (min)', weekWins: 'Victoires', weekDays: 'Jours joués', weekGames: 'Jeux différents',
-      language: 'Langue', theme: 'Thème', themeAuto: 'Auto', themeLight: 'Clair', themeDark: 'Sombre', motion: 'Animations', motionAuto: 'Auto', motionOn: 'Activées', motionOff: 'Désactivées',
-      colors: 'Couleurs', colorsDefault: 'Par défaut', colorsPaper: 'Papier chaud', colorsSlate: 'Ardoise', colorsForest: 'Forêt', colorsRose: 'Rose', colorsContrast: 'Contraste élevé', colorsEink: 'Encre électronique',
-      pattern: 'Fond du menu', patternNone: 'Uni', patternDots: 'Points', patternStripes: 'Rayures', patternLattice: 'Treillis', patternGrid: 'Quadrillage', patternWaves: 'Vagues', patternRings: 'Anneaux',
-      sfx: 'Effets sonores', music: 'Musique', haptics: 'Vibrations', keepAwake: 'Garder l\'écran allumé',
-      resetGame: 'Effacer les données du jeu', resetAsk: 'Effacer toutes les données de ce jeu ?',
-      resetWarn: 'Impossible de revenir en arrière.', resetDone: 'Effacé',
-      about: 'À propos', version: 'Version', source: 'Code source', commitHash: 'commit', license: 'Licence',
-      issuesList: 'Signalements et idées', reportForm: 'Signaler un problème ou une idée', reportNote: 'Notre formulaire s’ouvre dans le navigateur et nous envoie ton signalement ou ton idée.',
-      aboutText: 'Gratuit, libre, sans pub, sans pisteurs, entièrement hors ligne.',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: 'Gratuit, sans pub, sans achats intégrés. Tous les jeux marchent aussi hors ligne.',
-      name: 'Nom', country: 'Pays', optional: 'facultatif',
-      hint: 'Indice', hints: 'Indices', notEnoughCoins: 'Pas assez de pièces', hintUsed: 'Indice utilisé',
-      coinsEarned: 'pièces gagnées', playToEarn: 'Joue une partie pour gagner des pièces',
-      originT: 'Origine', wikipedia: 'Wikipédia', keyboard: 'Clavier', difficulty: 'Difficulté',
-      fullscreen: 'Plein écran', exitFullscreen: 'Quitter le plein écran',
-      easy: 'Facile', medium: 'Moyen', hard: 'Difficile', expert: 'Expert',
-      today: 'Aujourd’hui', dailyDone: 'Fait aujourd’hui', dailyOpen: 'Pas encore joué',
-      emptyDaily: 'Rien d’enregistré ce jour-là', noAchievements: 'Pas encore de trophées',
-      sun: 'D', mon: 'L', tue: 'M', wed: 'M', thu: 'J', fri: 'V', sat: 'S',
-      unlocks: 'Thèmes et personnages', unlockCost: 'Débloquer', owned: 'Débloqué', apply: 'Choisir',
-      tutorial: 'Comment jouer', gotIt: 'Compris', stars: 'étoiles'
-    },
-    ar: {
-      pnSeat: 'اللاعب {n}', pnRename: 'اسم اللاعب {n}', pnShared: 'يبقى هذا الاسم لهذا المقعد في كل الألعاب.',
-      appName: 'Chogan', home: 'الرئيسية', daily: 'يومي', league: 'الدوري',
-      achievements: 'الجوائز', profile: 'الملف', settings: 'الإعدادات',
-      play: 'العب', resume: 'تابع', newGame: 'لعبة جديدة', again: 'مرة أخرى',
-      cardBack: 'ظهر الورق', backCarpet: 'سجادة', backTermeh: 'ترمه', cardSpeed: 'السرعة', speedSlow: 'بطيء', speedNormal: 'عادي', speedFast: 'سريع', fourColor: 'ورق بأربعة ألوان',
-      faceToFace: 'وجهًا لوجه', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'هاتفان', duoHost: 'استضف', duoJoin: 'انضم', duoPick: 'هاتف يستضيف والآخر ينضم.', duoSearching: 'جارٍ البحث عن الهاتف الآخر…', duoConnected: 'متصل', duoLost: 'انقطع الاتصال؛ جارٍ البحث مجددًا…', duoMismatch: 'الهاتفان يعملان بإصدارين مختلفين؛ حدّث كليهما', duoError: 'تعذّر الاتصال؛ حاول مجددًا', duoPermission: 'إذن الأجهزة القريبة متوقف: الإعدادات ← التطبيقات ← Chogan Plus ← الأذونات', duoBluetooth: 'البلوتوث متوقف؛ شغّله وحاول مجددًا',
-      seatOne: 'اللاعب 1',
-      menu: 'القائمة', back: 'رجوع', undo: 'تراجع', close: 'إغلاق', cancel: 'إلغاء', result: 'النتيجة', seeBoard: 'عرض اللوحة',
-      saveImage: 'حفظ الصورة', copyText: 'نسخ النص',
-      updateReady: 'إصدار جديد جاهز', updateNow: 'تحديث',
-      updRow: 'التحديثات', updCheck: 'البحث عن تحديثات', updChecking: 'جارٍ البحث…', updLatest: 'لديك أحدث إصدار.', updNew: 'يتوفر إصدار جديد.', updFailed: 'تعذّر البحث عن تحديثات. حاول مرة أخرى.', updDownloading: 'ما زال الإصدار الجديد يُنزَّل. حاول بعد دقيقة.',
-      updStore: 'افتح صفحة المتجر', updStoreNote: 'هذا هو الإصدار المثبّت لديك. افتح صفحة التطبيق لترى إن كان هناك إصدار أحدث.',
-      installReady: 'ثبّت Chogan كتطبيق', installNow: 'تثبيت',
-      confirm: 'تأكيد', done: 'حسنًا', next: 'التالي', skip: 'تخطٍّ',
-      start: 'ابدأ', pause: 'إيقاف مؤقت', resumeGame: 'تابع', restart: 'إعادة البدء',
-      quit: 'الخروج إلى القائمة', help: 'مساعدة', share: 'مشاركة', copied: 'نُسخ إلى الحافظة', imageSaved: 'حُفظت في المعرض',
-      best: 'الأفضل', score: 'النقاط', time: 'الوقت', coins: 'العملات',
-      newBadge: 'جديد', continueBadge: 'تابع', todayChallenge: 'تحدي اليوم',
-      todayChallengeSub: 'لغز جديد كل يوم، هو نفسه للجميع',
-      won: 'فزت', lost: 'خسرت', finished: 'انتهت',
-      earned: 'ربحت', weeklyPoints: 'نقاط الأسبوع', tier: 'المستوى',
-      promoted: 'صعدت', demoted: 'هبطت', stayed: 'حافظت على مستواك',
-      bronze: 'برونزي', silver: 'فضي', gold: 'ذهبي', diamond: 'ماسي', legend: 'أسطورة',
-      seasonEnds: 'ينتهي الموسم بعد', days: 'يوم', hours: 'ساعة', minutes: 'دقيقة',
-      rank: 'الترتيب', points: 'النقاط', you: 'أنت',
-      playIn: 'Play Games: {name}', playOut: 'Play Games: لم تسجّل الدخول', playSignIn: 'تسجيل الدخول',
-      offlineRivals: 'منافسون دون اتصال، يُولَّدون على هذا الجهاز',
-      playBoard: 'لوحة الصدارة الأسبوعية', playBoardIn: 'لاعبون حقيقيون على Google Play Games. تُرسل نقاطك لهذا الأسبوع إلى هناك.', playBoardOut: 'سجّل الدخول إلى Play Games لترى لاعبين حقيقيين.', playSeeAll: 'عرض الكل في Play Games', playBoardEmpty: 'لا نتائج بعد هذا الأسبوع.',
-      streak: 'السلسلة', dayStreak: 'أيام متتالية', locked: 'مقفل',
-      unlockedAt: 'فُتح', totalPlays: 'الألعاب', playTime: 'وقت اللعب', thisWeek: 'هذا الأسبوع', lastWeek: 'الأسبوع الماضي', weekMinutes: 'وقت اللعب (دقيقة)', weekWins: 'الانتصارات', weekDays: 'أيام اللعب', weekGames: 'ألعاب مختلفة',
-      language: 'اللغة', theme: 'المظهر', themeAuto: 'تلقائي', themeLight: 'فاتح', themeDark: 'داكن', motion: 'الحركة', motionAuto: 'تلقائي', motionOn: 'تشغيل', motionOff: 'إيقاف',
-      colors: 'الألوان', colorsDefault: 'افتراضي', colorsPaper: 'ورق دافئ', colorsSlate: 'أردوازي بارد', colorsForest: 'غابة', colorsRose: 'وردي', colorsContrast: 'تباين عالٍ', colorsEink: 'الحبر الإلكتروني',
-      pattern: 'خلفية القائمة', patternNone: 'سادة', patternDots: 'نقاط', patternStripes: 'خطوط', patternLattice: 'شبكة مائلة', patternGrid: 'مربعات', patternWaves: 'أمواج', patternRings: 'حلقات',
-      sfx: 'المؤثرات الصوتية', music: 'الموسيقى', haptics: 'الاهتزاز', keepAwake: 'إبقاء الشاشة مضاءة',
-      resetGame: 'مسح بيانات اللعبة', resetAsk: 'أتمسح كل بيانات هذه اللعبة؟',
-      resetWarn: 'لا يمكن التراجع عن هذا.', resetDone: 'مُسحت',
-      about: 'حول', version: 'الإصدار', source: 'الشيفرة المصدرية', commitHash: 'commit', license: 'الرخصة',
-      issuesList: 'البلاغات والاقتراحات', reportForm: 'أبلغ عن مشكلة أو فكرة', reportNote: 'يُفتح نموذجنا في المتصفح ويرسل إلينا بلاغك أو فكرتك.',
-      aboutText: 'مجاني، مفتوح المصدر، بلا إعلانات ولا تتبّع، ويعمل كليًا دون اتصال.',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: 'مجاني، بلا إعلانات ولا مشتريات داخل التطبيق. كل الألعاب تعمل أيضًا دون اتصال.',
-      name: 'الاسم', country: 'البلد', optional: 'اختياري',
-      hint: 'تلميح', hints: 'التلميحات', notEnoughCoins: 'لا تكفي العملات', hintUsed: 'استُخدم تلميح',
-      coinsEarned: 'عملة مكتسبة', playToEarn: 'العب جولة لتربح عملات',
-      originT: 'الأصل', wikipedia: 'ويكيبيديا', keyboard: 'لوحة المفاتيح', difficulty: 'الصعوبة',
-      fullscreen: 'ملء الشاشة', exitFullscreen: 'الخروج من ملء الشاشة',
-      easy: 'سهل', medium: 'متوسط', hard: 'صعب', expert: 'خبير',
-      today: 'اليوم', dailyDone: 'أُنجز اليوم', dailyOpen: 'لم يُلعب بعد',
-      emptyDaily: 'لا شيء مسجّل لهذا اليوم', noAchievements: 'لا جوائز بعد',
-      sun: 'ح', mon: 'ن', tue: 'ث', wed: 'ر', thu: 'خ', fri: 'ج', sat: 'س',
-      unlocks: 'المظاهر والشخصيات', unlockCost: 'افتح', owned: 'مفتوح', apply: 'اختر',
-      tutorial: 'طريقة اللعب', gotIt: 'فهمت', stars: 'نجوم'
-    },
-    hi: {
-      pnSeat: 'खिलाड़ी {n}', pnRename: 'खिलाड़ी {n} का नाम', pnShared: 'यह नाम हर खेल में इसी जगह के लिए रहता है।',
-      appName: 'Chogan', home: 'होम', daily: 'रोज़ाना', league: 'लीग',
-      achievements: 'पुरस्कार', profile: 'प्रोफ़ाइल', settings: 'सेटिंग्स',
-      play: 'खेलें', resume: 'जारी रखें', newGame: 'नया खेल', again: 'फिर खेलें',
-      cardBack: 'पत्तों की पीठ', backCarpet: 'क़ालीन', backTermeh: 'तिरमा', cardSpeed: 'गति', speedSlow: 'धीमी', speedNormal: 'सामान्य', speedFast: 'तेज़', fourColor: 'चार रंगों के पत्ते',
-      faceToFace: 'आमने-सामने', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'दो फ़ोन', duoHost: 'होस्ट', duoJoin: 'जुड़ें', duoPick: 'एक फ़ोन होस्ट करता है, दूसरा जुड़ता है।', duoSearching: 'दूसरा फ़ोन ढूँढ रहे हैं…', duoConnected: 'जुड़ गए', duoLost: 'कनेक्शन टूट गया; फिर ढूँढ रहे हैं…', duoMismatch: 'दोनों फ़ोन में अलग संस्करण हैं; दोनों को अपडेट करें', duoError: 'जुड़ नहीं सके; फिर कोशिश करें', duoPermission: 'आस-पास के डिवाइस की अनुमति बंद है: सेटिंग्स → ऐप्स → Chogan Plus → अनुमतियाँ', duoBluetooth: 'ब्लूटूथ बंद है; उसे चालू करके फिर कोशिश करें',
-      seatOne: 'खिलाड़ी 1',
-      menu: 'मेन्यू', back: 'वापस', undo: 'वापस लें', close: 'बंद करें', cancel: 'रद्द करें', result: 'नतीजा', seeBoard: 'बोर्ड देखें',
-      saveImage: 'तस्वीर सहेजें', copyText: 'टेक्स्ट कॉपी करें',
-      updateReady: 'नया संस्करण तैयार है', updateNow: 'अपडेट करें',
-      updRow: 'अपडेट', updCheck: 'अपडेट जाँचें', updChecking: 'जाँच हो रही है…', updLatest: 'आपके पास सबसे नया संस्करण है।', updNew: 'नया संस्करण उपलब्ध है।', updFailed: 'अपडेट जाँच नहीं सके। फिर कोशिश करें।', updDownloading: 'नया संस्करण अभी डाउनलोड हो रहा है। एक मिनट बाद फिर कोशिश करें।',
-      updStore: 'स्टोर पेज खोलें', updStoreNote: 'यह आपका इंस्टॉल किया हुआ संस्करण है। नया संस्करण है या नहीं, यह देखने के लिए ऐप का पेज खोलें।',
-      installReady: 'Chogan को ऐप की तरह इंस्टॉल करें', installNow: 'इंस्टॉल करें',
-      confirm: 'पक्का करें', done: 'ठीक है', next: 'आगे', skip: 'छोड़ें',
-      start: 'शुरू करें', pause: 'रोकें', resumeGame: 'जारी रखें', restart: 'फिर से शुरू',
-      quit: 'मेन्यू पर जाएँ', help: 'मदद', share: 'शेयर करें', copied: 'क्लिपबोर्ड पर कॉपी हो गया', imageSaved: 'आपकी गैलरी में सहेजा गया',
-      best: 'सर्वश्रेष्ठ', score: 'स्कोर', time: 'समय', coins: 'सिक्के',
-      newBadge: 'नया', continueBadge: 'जारी रखें', todayChallenge: 'रोज़ की चुनौती',
-      todayChallengeSub: 'हर दिन एक नई पहेली, सबके लिए एक जैसी',
-      won: 'आप जीत गए', lost: 'आप हार गए', finished: 'पूरा हुआ',
-      earned: 'आपने कमाए', weeklyPoints: 'हफ़्ते के अंक', tier: 'श्रेणी',
-      promoted: 'ऊपर पहुँचे', demoted: 'नीचे आए', stayed: 'श्रेणी बनी रही',
-      bronze: 'कांस्य', silver: 'रजत', gold: 'स्वर्ण', diamond: 'हीरा', legend: 'दिग्गज',
-      seasonEnds: 'सीज़न ख़त्म होने में', days: 'दि', hours: 'घं', minutes: 'मि',
-      rank: 'स्थान', points: 'अंक', you: 'आप',
-      playIn: 'Play Games: {name}', playOut: 'Play Games: साइन इन नहीं', playSignIn: 'साइन इन करें',
-      offlineRivals: 'ऑफ़लाइन विरोधी, इसी डिवाइस पर बने',
-      playBoard: 'हफ़्ते की लीडरबोर्ड', playBoardIn: 'Google Play Games के असली खिलाड़ी। इस हफ़्ते के आपके अंक वहाँ भेजे जाते हैं।', playBoardOut: 'असली खिलाड़ी देखने के लिए Play Games में साइन इन करें।', playSeeAll: 'Play Games में सब देखें', playBoardEmpty: 'इस हफ़्ते अभी कोई स्कोर नहीं।',
-      streak: 'लगातार', dayStreak: 'दिन लगातार', locked: 'बंद',
-      unlockedAt: 'खुला', totalPlays: 'खेल', playTime: 'खेलने का समय', thisWeek: 'इस हफ़्ते', lastWeek: 'पिछले हफ़्ते', weekMinutes: 'खेलने का समय (मिनट)', weekWins: 'जीत', weekDays: 'खेले गए दिन', weekGames: 'अलग-अलग खेल',
-      language: 'भाषा', theme: 'थीम', themeAuto: 'अपने-आप', themeLight: 'हल्की', themeDark: 'गहरी', motion: 'एनिमेशन', motionAuto: 'अपने-आप', motionOn: 'चालू', motionOff: 'बंद',
-      colors: 'रंग-योजना', colorsDefault: 'सामान्य', colorsPaper: 'गर्म काग़ज़', colorsSlate: 'ठंडा स्लेटी', colorsForest: 'जंगल', colorsRose: 'गुलाबी', colorsContrast: 'उच्च कंट्रास्ट', colorsEink: 'ई-इंक',
-      pattern: 'मेनू की पृष्ठभूमि', patternNone: 'सादा', patternDots: 'बिंदु', patternStripes: 'धारियाँ', patternLattice: 'तिरछी जाली', patternGrid: 'चौखाना', patternWaves: 'लहरें', patternRings: 'छल्ले',
-      sfx: 'ध्वनि प्रभाव', music: 'संगीत', haptics: 'कंपन', keepAwake: 'स्क्रीन चालू रखें',
-      resetGame: 'खेल का डेटा मिटाएँ', resetAsk: 'इस खेल का सारा डेटा मिटा दें?',
-      resetWarn: 'यह वापस नहीं हो सकता।', resetDone: 'मिटा दिया',
-      about: 'परिचय', version: 'संस्करण', source: 'सोर्स कोड', commitHash: 'कमिट', license: 'लाइसेंस',
-      issuesList: 'शिकायतें और सुझाव', reportForm: 'समस्या या सुझाव भेजें', reportNote: 'हमारा फ़ॉर्म ब्राउज़र में खुलता है और आपकी शिकायत या सुझाव हम तक पहुँचाता है।',
-      aboutText: 'मुफ़्त, ओपन सोर्स, बिना विज्ञापन, बिना ट्रैकर, पूरी तरह ऑफ़लाइन।',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: 'मुफ़्त, बिना विज्ञापन, बिना इन-ऐप ख़रीद। हर खेल ऑफ़लाइन भी चलता है।',
-      name: 'नाम', country: 'देश', optional: 'वैकल्पिक',
-      hint: 'संकेत', hints: 'संकेत', notEnoughCoins: 'सिक्के कम हैं', hintUsed: 'संकेत लिया',
-      coinsEarned: 'सिक्के मिले', playToEarn: 'सिक्के कमाने के लिए एक दौर खेलें',
-      originT: 'उत्पत्ति', wikipedia: 'विकिपीडिया', keyboard: 'कीबोर्ड', difficulty: 'कठिनाई',
-      fullscreen: 'पूरी स्क्रीन', exitFullscreen: 'पूरी स्क्रीन से बाहर',
-      easy: 'आसान', medium: 'मध्यम', hard: 'कठिन', expert: 'विशेषज्ञ',
-      today: 'आज', dailyDone: 'आज पूरा किया', dailyOpen: 'अभी नहीं खेला',
-      emptyDaily: 'इस दिन का कुछ दर्ज नहीं', noAchievements: 'अभी कोई पुरस्कार नहीं',
-      sun: 'र', mon: 'सो', tue: 'मं', wed: 'बु', thu: 'गु', fri: 'शु', sat: 'श',
-      unlocks: 'थीम और किरदार', unlockCost: 'खोलें', owned: 'खुला हुआ', apply: 'चुनें',
-      tutorial: 'कैसे खेलें', gotIt: 'समझ आ गया', stars: 'सितारे'
-    },
-    ru: {
-      pnSeat: 'Игрок {n}', pnRename: 'Имя игрока {n}', pnShared: 'Это имя сохранится для этого места во всех играх.',
-      appName: 'Chogan', home: 'Главная', daily: 'Задание дня', league: 'Лига',
-      achievements: 'Награды', profile: 'Профиль', settings: 'Настройки',
-      play: 'Играть', resume: 'Продолжить', newGame: 'Новая игра', again: 'Ещё раз',
-      cardBack: 'Рубашка карт', backCarpet: 'Ковёр', backTermeh: 'Терме', cardSpeed: 'Скорость', speedSlow: 'Медленно', speedNormal: 'Обычно', speedFast: 'Быстро', fourColor: 'Четырёхцветная колода',
-      faceToFace: 'Лицом к лицу', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'Два телефона', duoHost: 'Создать', duoJoin: 'Подключиться', duoPick: 'Один телефон создаёт игру, другой подключается.', duoSearching: 'Ищем другой телефон…', duoConnected: 'Подключено', duoLost: 'Связь потеряна; ищем снова…', duoMismatch: 'На телефонах разные версии; обнови оба', duoError: 'Не удалось подключиться; попробуй ещё раз', duoPermission: 'Нет разрешения на доступ к устройствам поблизости: Настройки → Приложения → Chogan Plus → Разрешения', duoBluetooth: 'Bluetooth выключен; включи его и попробуй ещё раз',
-      seatOne: 'Игрок 1',
-      menu: 'Меню', back: 'Назад', undo: 'Отменить', close: 'Закрыть', cancel: 'Отмена', result: 'Итог', seeBoard: 'Посмотреть доску',
-      saveImage: 'Сохранить картинку', copyText: 'Копировать текст',
-      updateReady: 'Новая версия готова', updateNow: 'Обновить',
-      updRow: 'Обновления', updCheck: 'Проверить обновления', updChecking: 'Проверка…', updLatest: 'У вас последняя версия.', updNew: 'Доступна новая версия.', updFailed: 'Не удалось проверить обновления. Попробуйте ещё раз.', updDownloading: 'Новая версия ещё загружается. Попробуйте через минуту.',
-      updStore: 'Открыть страницу в магазине', updStoreNote: 'Это установленная у вас версия. Откройте страницу приложения, чтобы узнать, есть ли новая.',
-      installReady: 'Установить Chogan как приложение', installNow: 'Установить',
-      confirm: 'Подтвердить', done: 'ОК', next: 'Далее', skip: 'Пропустить',
-      start: 'Начать', pause: 'Пауза', resumeGame: 'Продолжить', restart: 'Заново',
-      quit: 'Выйти в меню', help: 'Помощь', share: 'Поделиться', copied: 'Скопировано в буфер обмена', imageSaved: 'Сохранено в галерею',
-      best: 'Рекорд', score: 'Очки', time: 'Время', coins: 'Монеты',
-      newBadge: 'Новое', continueBadge: 'Продолжить', todayChallenge: 'Задание дня',
-      todayChallengeSub: 'Каждый день новая головоломка, одна для всех',
-      won: 'Победа', lost: 'Поражение', finished: 'Готово',
-      earned: 'Получено', weeklyPoints: 'Очки за неделю', tier: 'Лига',
-      promoted: 'Повышение', demoted: 'Понижение', stayed: 'Лига сохранена',
-      bronze: 'Бронза', silver: 'Серебро', gold: 'Золото', diamond: 'Алмаз', legend: 'Легенда',
-      seasonEnds: 'До конца сезона', days: 'д', hours: 'ч', minutes: 'мин',
-      rank: 'Место', points: 'Очки', you: 'Вы',
-      playIn: 'Play Игры: {name}', playOut: 'Play Игры: вход не выполнен', playSignIn: 'Войти',
-      offlineRivals: 'Офлайн-соперники, созданные на этом устройстве',
-      playBoard: 'Таблица недели', playBoardIn: 'Настоящие игроки в Google Play Играх. Ваши очки за неделю отправляются туда.', playBoardOut: 'Войдите в Play Игры, чтобы видеть настоящих игроков.', playSeeAll: 'Всё в Play Играх', playBoardEmpty: 'На этой неделе результатов пока нет.',
-      streak: 'Серия', dayStreak: 'дн. подряд', locked: 'Закрыто',
-      unlockedAt: 'Получено', totalPlays: 'Игры', playTime: 'Время в игре', thisWeek: 'Эта неделя', lastWeek: 'Прошлая неделя', weekMinutes: 'Время в игре (мин)', weekWins: 'Победы', weekDays: 'Дни игры', weekGames: 'Разные игры',
-      language: 'Язык', theme: 'Тема', themeAuto: 'Авто', themeLight: 'Светлая', themeDark: 'Тёмная', motion: 'Анимация', motionAuto: 'Авто', motionOn: 'Вкл', motionOff: 'Выкл',
-      colors: 'Цвета', colorsDefault: 'Стандарт', colorsPaper: 'Тёплая бумага', colorsSlate: 'Холодный сланец', colorsForest: 'Лес', colorsRose: 'Роза', colorsContrast: 'Высокий контраст', colorsEink: 'Электронные чернила',
-      pattern: 'Фон меню', patternNone: 'Без узора', patternDots: 'Точки', patternStripes: 'Полосы', patternLattice: 'Решётка', patternGrid: 'Сетка', patternWaves: 'Волны', patternRings: 'Кольца',
-      sfx: 'Звуки', music: 'Музыка', haptics: 'Вибрация', keepAwake: 'Не гасить экран',
-      resetGame: 'Сбросить данные игры', resetAsk: 'Стереть все данные этой игры?',
-      resetWarn: 'Это нельзя отменить.', resetDone: 'Стёрто',
-      about: 'О приложении', version: 'Версия', source: 'Исходный код', commitHash: 'коммит', license: 'Лицензия',
-      issuesList: 'Отчёты и предложения', reportForm: 'Сообщить о проблеме или идее', reportNote: 'Наша форма откроется в браузере и отправит нам ваш отчёт или идею.',
-      aboutText: 'Бесплатно, открытый код, без рекламы, без трекеров, полностью офлайн.',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: 'Бесплатно, без рекламы и встроенных покупок. Все игры работают и офлайн.',
-      name: 'Имя', country: 'Страна', optional: 'необязательно',
-      hint: 'Подсказка', hints: 'Подсказки', notEnoughCoins: 'Не хватает монет', hintUsed: 'Подсказка использована',
-      coinsEarned: 'получено монет', playToEarn: 'Сыграйте партию, чтобы получить монеты',
-      originT: 'Происхождение', wikipedia: 'Википедия', keyboard: 'Клавиатура', difficulty: 'Сложность',
-      fullscreen: 'Во весь экран', exitFullscreen: 'Выйти из полноэкранного режима',
-      easy: 'Легко', medium: 'Средне', hard: 'Сложно', expert: 'Эксперт',
-      today: 'Сегодня', dailyDone: 'Сегодня пройдено', dailyOpen: 'Ещё не сыграно',
-      emptyDaily: 'За этот день ничего нет', noAchievements: 'Наград пока нет',
-      sun: 'Вс', mon: 'Пн', tue: 'Вт', wed: 'Ср', thu: 'Чт', fri: 'Пт', sat: 'Сб',
-      unlocks: 'Темы и персонажи', unlockCost: 'Открыть', owned: 'Открыто', apply: 'Выбрать',
-      tutorial: 'Как играть', gotIt: 'Понятно', stars: 'звёзды'
-    },
-    pt: {
-      pnSeat: 'Jogador {n}', pnRename: 'Nome do jogador {n}', pnShared: 'Este nome fica para este lugar em todos os jogos.',
-      appName: 'Chogan', home: 'Início', daily: 'Diário', league: 'Liga',
-      achievements: 'Conquistas', profile: 'Perfil', settings: 'Configurações',
-      play: 'Jogar', resume: 'Continuar', newGame: 'Novo jogo', again: 'De novo',
-      cardBack: 'Verso das cartas', backCarpet: 'Tapete', backTermeh: 'Termeh', cardSpeed: 'Velocidade', speedSlow: 'Lenta', speedNormal: 'Normal', speedFast: 'Rápida', fourColor: 'Baralho de quatro cores',
-      faceToFace: 'Frente a frente', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'Dois celulares', duoHost: 'Criar', duoJoin: 'Entrar', duoPick: 'Um celular cria a partida, o outro entra.', duoSearching: 'Procurando o outro celular…', duoConnected: 'Conectado', duoLost: 'Conexão perdida; procurando de novo…', duoMismatch: 'Os dois celulares têm versões diferentes; atualize os dois', duoError: 'Não foi possível conectar; tente de novo', duoPermission: 'A permissão de dispositivos por perto está desativada: Configurações → Apps → Chogan Plus → Permissões', duoBluetooth: 'O Bluetooth está desligado; ligue e tente de novo',
-      seatOne: 'Jogador 1',
-      menu: 'Menu', back: 'Voltar', undo: 'Desfazer', close: 'Fechar', cancel: 'Cancelar', result: 'Resultado', seeBoard: 'Ver o tabuleiro',
-      saveImage: 'Salvar imagem', copyText: 'Copiar texto',
-      updateReady: 'Uma nova versão está pronta', updateNow: 'Atualizar',
-      updRow: 'Atualizações', updCheck: 'Verificar atualizações', updChecking: 'Verificando…', updLatest: 'Você está usando a versão mais recente.', updNew: 'Uma nova versão está disponível.', updFailed: 'Não foi possível verificar atualizações. Tente de novo.', updDownloading: 'A nova versão ainda está sendo baixada. Tente de novo em um minuto.',
-      updStore: 'Abrir a página na loja', updStoreNote: 'Esta é a versão instalada. Abra a página do app para ver se existe uma mais nova.',
-      installReady: 'Instale o Chogan como app', installNow: 'Instalar',
-      confirm: 'Confirmar', done: 'OK', next: 'Próximo', skip: 'Pular',
-      start: 'Começar', pause: 'Pausar', resumeGame: 'Continuar', restart: 'Recomeçar',
-      quit: 'Sair para o menu', help: 'Ajuda', share: 'Compartilhar', copied: 'Copiado para a área de transferência', imageSaved: 'Salva na sua galeria',
-      best: 'Recorde', score: 'Pontos', time: 'Tempo', coins: 'Moedas',
-      newBadge: 'Novo', continueBadge: 'Continuar', todayChallenge: 'Desafio diário',
-      todayChallengeSub: 'Um desafio novo todo dia, igual para todo mundo',
-      won: 'Você venceu', lost: 'Você perdeu', finished: 'Fim de jogo',
-      earned: 'Você ganhou', weeklyPoints: 'Pontos da semana', tier: 'Divisão',
-      promoted: 'Promovido', demoted: 'Rebaixado', stayed: 'Manteve a divisão',
-      bronze: 'Bronze', silver: 'Prata', gold: 'Ouro', diamond: 'Diamante', legend: 'Lenda',
-      seasonEnds: 'A temporada termina em', days: 'd', hours: 'h', minutes: 'min',
-      rank: 'Posição', points: 'Pontos', you: 'Você',
-      playIn: 'Play Games: {name}', playOut: 'Play Games: sem login', playSignIn: 'Entrar',
-      offlineRivals: 'Rivais offline, criados neste aparelho',
-      playBoard: 'Ranking da semana', playBoardIn: 'Jogadores reais no Google Play Games. Seus pontos da semana são enviados para lá.', playBoardOut: 'Entre no Play Games para ver jogadores reais.', playSeeAll: 'Ver tudo no Play Games', playBoardEmpty: 'Ainda não há pontuações nesta semana.',
-      streak: 'Sequência', dayStreak: 'dias seguidos', locked: 'Bloqueada',
-      unlockedAt: 'Desbloqueada', totalPlays: 'Partidas', playTime: 'Tempo de jogo', thisWeek: 'Esta semana', lastWeek: 'Semana passada', weekMinutes: 'Tempo de jogo (min)', weekWins: 'Vitórias', weekDays: 'Dias jogados', weekGames: 'Jogos diferentes',
-      language: 'Idioma', theme: 'Tema', themeAuto: 'Automático', themeLight: 'Claro', themeDark: 'Escuro', motion: 'Animações', motionAuto: 'Automático', motionOn: 'Ligadas', motionOff: 'Desligadas',
-      colors: 'Cores', colorsDefault: 'Padrão', colorsPaper: 'Papel quente', colorsSlate: 'Ardósia fria', colorsForest: 'Floresta', colorsRose: 'Rosa', colorsContrast: 'Alto contraste', colorsEink: 'Tinta eletrônica',
-      pattern: 'Fundo do menu', patternNone: 'Liso', patternDots: 'Bolinhas', patternStripes: 'Listras', patternLattice: 'Treliça', patternGrid: 'Grade', patternWaves: 'Ondas', patternRings: 'Anéis',
-      sfx: 'Efeitos sonoros', music: 'Música', haptics: 'Vibração', keepAwake: 'Manter a tela ligada',
-      resetGame: 'Apagar dados do jogo', resetAsk: 'Apagar todos os dados deste jogo?',
-      resetWarn: 'Isso não pode ser desfeito.', resetDone: 'Apagado',
-      about: 'Sobre', version: 'Versão', source: 'Código-fonte', commitHash: 'commit', license: 'Licença',
-      issuesList: 'Relatos e sugestões', reportForm: 'Relatar um problema ou ideia', reportNote: 'Nosso formulário abre no navegador e nos envia seu relato ou ideia.',
-      aboutText: 'Grátis, código aberto, sem anúncios, sem rastreadores, totalmente offline.',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: 'Grátis, sem anúncios, sem compras no app. Todos os jogos também funcionam offline.',
-      name: 'Nome', country: 'País', optional: 'opcional',
-      hint: 'Dica', hints: 'Dicas', notEnoughCoins: 'Moedas insuficientes', hintUsed: 'Dica usada',
-      coinsEarned: 'moedas ganhas', playToEarn: 'Jogue uma partida para ganhar moedas',
-      originT: 'Origem', wikipedia: 'Wikipédia', keyboard: 'Teclado', difficulty: 'Dificuldade',
-      fullscreen: 'Tela cheia', exitFullscreen: 'Sair da tela cheia',
-      easy: 'Fácil', medium: 'Médio', hard: 'Difícil', expert: 'Especialista',
-      today: 'Hoje', dailyDone: 'Feito hoje', dailyOpen: 'Ainda não jogado',
-      emptyDaily: 'Nada registrado neste dia', noAchievements: 'Nenhuma conquista ainda',
-      sun: 'D', mon: 'S', tue: 'T', wed: 'Q', thu: 'Q', fri: 'S', sat: 'S',
-      unlocks: 'Temas e personagens', unlockCost: 'Desbloquear', owned: 'Desbloqueado', apply: 'Escolher',
-      tutorial: 'Como jogar', gotIt: 'Entendi', stars: 'estrelas'
-    },
-    it: {
-      pnSeat: 'Giocatore {n}', pnRename: 'Nome del giocatore {n}', pnShared: 'Questo nome resta a questo posto in tutti i giochi.',
-      appName: 'Chogan', home: 'Home', daily: 'Del giorno', league: 'Lega',
-      achievements: 'Traguardi', profile: 'Profilo', settings: 'Impostazioni',
-      play: 'Gioca', resume: 'Riprendi', newGame: 'Nuova partita', again: 'Ancora',
-      cardBack: 'Dorso delle carte', backCarpet: 'Tappeto', backTermeh: 'Termeh', cardSpeed: 'Velocità', speedSlow: 'Lenta', speedNormal: 'Normale', speedFast: 'Veloce', fourColor: 'Mazzo a quattro colori',
-      faceToFace: 'Faccia a faccia', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'Due telefoni', duoHost: 'Crea', duoJoin: 'Entra', duoPick: 'Un telefono crea la partita, l’altro entra.', duoSearching: 'Cerco l’altro telefono…', duoConnected: 'Connesso', duoLost: 'Connessione persa; cerco di nuovo…', duoMismatch: 'I due telefoni hanno versioni diverse; aggiornali entrambi', duoError: 'Impossibile connettersi; riprova', duoPermission: 'Il permesso per i dispositivi nelle vicinanze è disattivato: Impostazioni → App → Chogan Plus → Autorizzazioni', duoBluetooth: 'Il Bluetooth è spento; accendilo e riprova',
-      seatOne: 'Giocatore 1',
-      menu: 'Menu', back: 'Indietro', undo: 'Annulla', close: 'Chiudi', cancel: 'Annulla', result: 'Risultato', seeBoard: 'Guarda il tavolo',
-      saveImage: 'Salva immagine', copyText: 'Copia testo',
-      updateReady: 'È pronta una nuova versione', updateNow: 'Aggiorna',
-      updRow: 'Aggiornamenti', updCheck: 'Cerca aggiornamenti', updChecking: 'Controllo…', updLatest: 'Hai la versione più recente.', updNew: 'È disponibile una nuova versione.', updFailed: 'Impossibile cercare aggiornamenti. Riprova.', updDownloading: 'La nuova versione si sta ancora scaricando. Riprova tra un minuto.',
-      updStore: 'Apri la pagina dello store', updStoreNote: 'Questa è la versione installata. Apri la pagina dell’app per vedere se ce n’è una più recente.',
-      installReady: 'Installa Chogan come app', installNow: 'Installa',
-      confirm: 'Conferma', done: 'OK', next: 'Avanti', skip: 'Salta',
-      start: 'Inizia', pause: 'Pausa', resumeGame: 'Riprendi', restart: 'Ricomincia',
-      quit: 'Torna al menu', help: 'Aiuto', share: 'Condividi', copied: 'Copiato negli appunti', imageSaved: 'Salvata nella galleria',
-      best: 'Record', score: 'Punti', time: 'Tempo', coins: 'Monete',
-      newBadge: 'Nuovo', continueBadge: 'Riprendi', todayChallenge: 'Sfida del giorno',
-      todayChallengeSub: 'Un puzzle nuovo ogni giorno, uguale per tutti',
-      won: 'Hai vinto', lost: 'Hai perso', finished: 'Finito',
-      earned: 'Hai guadagnato', weeklyPoints: 'Punti settimanali', tier: 'Divisione',
-      promoted: 'Promosso', demoted: 'Retrocesso', stayed: 'Divisione mantenuta',
-      bronze: 'Bronzo', silver: 'Argento', gold: 'Oro', diamond: 'Diamante', legend: 'Leggenda',
-      seasonEnds: 'La stagione finisce tra', days: 'g', hours: 'h', minutes: 'min',
-      rank: 'Posizione', points: 'Punti', you: 'Tu',
-      playIn: 'Play Games: {name}', playOut: 'Play Games: accesso non effettuato', playSignIn: 'Accedi',
-      offlineRivals: 'Rivali offline, generati su questo dispositivo',
-      playBoard: 'Classifica settimanale', playBoardIn: 'Giocatori reali su Google Play Games. I tuoi punti della settimana vengono inviati lì.', playBoardOut: 'Accedi a Play Games per vedere i giocatori reali.', playSeeAll: 'Vedi tutto in Play Games', playBoardEmpty: 'Ancora nessun punteggio questa settimana.',
-      streak: 'Serie', dayStreak: 'giorni di fila', locked: 'Bloccato',
-      unlockedAt: 'Sbloccato', totalPlays: 'Partite', playTime: 'Tempo di gioco', thisWeek: 'Questa sett.', lastWeek: 'Sett. scorsa', weekMinutes: 'Tempo di gioco (min)', weekWins: 'Vittorie', weekDays: 'Giorni di gioco', weekGames: 'Giochi diversi',
-      language: 'Lingua', theme: 'Tema', themeAuto: 'Automatico', themeLight: 'Chiaro', themeDark: 'Scuro', motion: 'Animazioni', motionAuto: 'Automatiche', motionOn: 'Attive', motionOff: 'Disattivate',
-      colors: 'Colori', colorsDefault: 'Predefiniti', colorsPaper: 'Carta calda', colorsSlate: 'Ardesia fredda', colorsForest: 'Foresta', colorsRose: 'Rosa', colorsContrast: 'Alto contrasto', colorsEink: 'Inchiostro elettronico',
-      pattern: 'Sfondo del menu', patternNone: 'Tinta unita', patternDots: 'Pois', patternStripes: 'Righe', patternLattice: 'Graticcio', patternGrid: 'Griglia', patternWaves: 'Onde', patternRings: 'Anelli',
-      sfx: 'Effetti sonori', music: 'Musica', haptics: 'Vibrazione', keepAwake: 'Schermo sempre acceso',
-      resetGame: 'Cancella i dati del gioco', resetAsk: 'Cancellare tutti i dati di questo gioco?',
-      resetWarn: 'L’operazione non si può annullare.', resetDone: 'Cancellato',
-      about: 'Informazioni', version: 'Versione', source: 'Codice sorgente', commitHash: 'commit', license: 'Licenza',
-      issuesList: 'Segnalazioni e proposte', reportForm: 'Segnala un problema o un’idea', reportNote: 'Il nostro modulo si apre nel browser e ci invia la tua segnalazione o idea.',
-      aboutText: 'Gratis, open source, senza pubblicità né tracciamento, completamente offline.',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: 'Gratis, senza pubblicità né acquisti in-app. Tutti i giochi funzionano anche offline.',
-      name: 'Nome', country: 'Paese', optional: 'facoltativo',
-      hint: 'Suggerimento', hints: 'Suggerimenti', notEnoughCoins: 'Monete insufficienti', hintUsed: 'Suggerimento usato',
-      coinsEarned: 'monete guadagnate', playToEarn: 'Gioca una partita per guadagnare monete',
-      originT: 'Origine', wikipedia: 'Wikipedia', keyboard: 'Tastiera', difficulty: 'Difficoltà',
-      fullscreen: 'Schermo intero', exitFullscreen: 'Esci da schermo intero',
-      easy: 'Facile', medium: 'Medio', hard: 'Difficile', expert: 'Esperto',
-      today: 'Oggi', dailyDone: 'Fatta oggi', dailyOpen: 'Non ancora giocata',
-      emptyDaily: 'Niente registrato in questo giorno', noAchievements: 'Ancora nessun traguardo',
-      sun: 'D', mon: 'L', tue: 'M', wed: 'M', thu: 'G', fri: 'V', sat: 'S',
-      unlocks: 'Temi e personaggi', unlockCost: 'Sblocca', owned: 'Sbloccato', apply: 'Scegli',
-      tutorial: 'Come si gioca', gotIt: 'Ho capito', stars: 'stelle'
-    },
-    el: {
-      pnSeat: 'Παίκτης {n}', pnRename: 'Όνομα παίκτη {n}', pnShared: 'Αυτό το όνομα μένει σε αυτή τη θέση σε όλα τα παιχνίδια.',
-      appName: 'Chogan', home: 'Αρχική', daily: 'Ημερήσια', league: 'Λίγκα',
-      achievements: 'Διακρίσεις', profile: 'Προφίλ', settings: 'Ρυθμίσεις',
-      play: 'Παίξε', resume: 'Συνέχεια', newGame: 'Νέο παιχνίδι', again: 'Ξανά',
-      cardBack: 'Πλάτη φύλλων', backCarpet: 'Χαλί', backTermeh: 'Τερμέχ', cardSpeed: 'Ταχύτητα', speedSlow: 'Αργή', speedNormal: 'Κανονική', speedFast: 'Γρήγορη', fourColor: 'Τετράχρωμη τράπουλα',
-      faceToFace: 'Αντικριστά', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'Δύο κινητά', duoHost: 'Δημιουργία', duoJoin: 'Συμμετοχή', duoPick: 'Το ένα κινητό δημιουργεί, το άλλο συμμετέχει.', duoSearching: 'Αναζήτηση του άλλου κινητού…', duoConnected: 'Συνδέθηκε', duoLost: 'Η σύνδεση χάθηκε· ξαναψάχνω…', duoMismatch: 'Τα δύο κινητά έχουν διαφορετικές εκδόσεις· ενημέρωσε και τα δύο', duoError: 'Δεν έγινε σύνδεση· δοκίμασε ξανά', duoPermission: 'Η άδεια για κοντινές συσκευές είναι απενεργοποιημένη: Ρυθμίσεις → Εφαρμογές → Chogan Plus → Άδειες', duoBluetooth: 'Το Bluetooth είναι κλειστό· άνοιξέ το και δοκίμασε ξανά',
-      seatOne: 'Παίκτης 1',
-      menu: 'Μενού', back: 'Πίσω', undo: 'Αναίρεση', close: 'Κλείσιμο', cancel: 'Άκυρο', result: 'Αποτέλεσμα', seeBoard: 'Δες το ταμπλό',
-      saveImage: 'Αποθήκευση εικόνας', copyText: 'Αντιγραφή κειμένου',
-      updateReady: 'Μια νέα έκδοση είναι έτοιμη', updateNow: 'Ενημέρωση',
-      updRow: 'Ενημερώσεις', updCheck: 'Έλεγχος για ενημερώσεις', updChecking: 'Έλεγχος…', updLatest: 'Έχεις την τελευταία έκδοση.', updNew: 'Υπάρχει νέα έκδοση.', updFailed: 'Δεν ήταν δυνατός ο έλεγχος για ενημερώσεις. Δοκίμασε ξανά.', updDownloading: 'Η νέα έκδοση κατεβαίνει ακόμα. Δοκίμασε ξανά σε ένα λεπτό.',
-      updStore: 'Άνοιξε τη σελίδα στο κατάστημα', updStoreNote: 'Αυτή είναι η έκδοση που έχεις εγκαταστήσει. Άνοιξε τη σελίδα της εφαρμογής για να δεις αν υπάρχει νεότερη.',
-      installReady: 'Εγκατάστησε το Chogan ως εφαρμογή', installNow: 'Εγκατάσταση',
-      confirm: 'Επιβεβαίωση', done: 'OK', next: 'Επόμενο', skip: 'Παράλειψη',
-      start: 'Έναρξη', pause: 'Παύση', resumeGame: 'Συνέχεια', restart: 'Από την αρχή',
-      quit: 'Έξοδος στο μενού', help: 'Βοήθεια', share: 'Κοινοποίηση', copied: 'Αντιγράφηκε στο πρόχειρο', imageSaved: 'Αποθηκεύτηκε στη συλλογή σου',
-      best: 'Ρεκόρ', score: 'Σκορ', time: 'Χρόνος', coins: 'Κέρματα',
-      newBadge: 'Νέο', continueBadge: 'Συνέχεια', todayChallenge: 'Ημερήσια πρόκληση',
-      todayChallengeSub: 'Ένας νέος γρίφος κάθε μέρα, ίδιος για όλους',
-      won: 'Κέρδισες', lost: 'Έχασες', finished: 'Τέλος',
-      earned: 'Κέρδισες', weeklyPoints: 'Πόντοι εβδομάδας', tier: 'Κατηγορία',
-      promoted: 'Ανέβηκες', demoted: 'Υποβιβάστηκες', stayed: 'Κράτησες την κατηγορία σου',
-      bronze: 'Χάλκινη', silver: 'Ασημένια', gold: 'Χρυσή', diamond: 'Διαμαντένια', legend: 'Θρύλος',
-      seasonEnds: 'Η σεζόν τελειώνει σε', days: 'ημ', hours: 'ώ', minutes: 'λ',
-      rank: 'Θέση', points: 'Πόντοι', you: 'Εσύ',
-      playIn: 'Play Games: {name}', playOut: 'Play Games: δεν έχεις συνδεθεί', playSignIn: 'Σύνδεση',
-      offlineRivals: 'Αντίπαλοι εκτός σύνδεσης, φτιαγμένοι σε αυτή τη συσκευή',
-      playBoard: 'Εβδομαδιαία κατάταξη', playBoardIn: 'Πραγματικοί παίκτες στο Google Play Games. Οι πόντοι σου αυτής της εβδομάδας στέλνονται εκεί.', playBoardOut: 'Συνδέσου στο Play Games για να δεις πραγματικούς παίκτες.', playSeeAll: 'Δες τα όλα στο Play Games', playBoardEmpty: 'Κανένα σκορ ακόμα αυτή την εβδομάδα.',
-      streak: 'Σερί', dayStreak: 'μέρες στη σειρά', locked: 'Κλειδωμένο',
-      unlockedAt: 'Ξεκλειδώθηκε', totalPlays: 'Παιχνίδια', playTime: 'Χρόνος παιχνιδιού', thisWeek: 'Αυτή την εβδ.', lastWeek: 'Προηγ. εβδ.', weekMinutes: 'Χρόνος παιχνιδιού (λεπτά)', weekWins: 'Νίκες', weekDays: 'Μέρες παιχνιδιού', weekGames: 'Διαφορετικά παιχνίδια',
-      language: 'Γλώσσα', theme: 'Θέμα', themeAuto: 'Αυτόματο', themeLight: 'Φωτεινό', themeDark: 'Σκοτεινό', motion: 'Κινήσεις', motionAuto: 'Αυτόματα', motionOn: 'Ναι', motionOff: 'Όχι',
-      colors: 'Χρώματα', colorsDefault: 'Προεπιλογή', colorsPaper: 'Ζεστό χαρτί', colorsSlate: 'Ψυχρός σχιστόλιθος', colorsForest: 'Δάσος', colorsRose: 'Τριαντάφυλλο', colorsContrast: 'Υψηλή αντίθεση', colorsEink: 'Ηλεκτρονικό μελάνι',
-      pattern: 'Φόντο μενού', patternNone: 'Απλό', patternDots: 'Πουά', patternStripes: 'Ρίγες', patternLattice: 'Δικτυωτό', patternGrid: 'Πλέγμα', patternWaves: 'Κύματα', patternRings: 'Κύκλοι',
-      sfx: 'Ηχητικά εφέ', music: 'Μουσική', haptics: 'Δόνηση', keepAwake: 'Οθόνη πάντα αναμμένη',
-      resetGame: 'Διαγραφή δεδομένων παιχνιδιού', resetAsk: 'Να διαγραφούν όλα τα δεδομένα αυτού του παιχνιδιού;',
-      resetWarn: 'Δεν αναιρείται.', resetDone: 'Διαγράφηκαν',
-      about: 'Σχετικά', version: 'Έκδοση', source: 'Πηγαίος κώδικας', commitHash: 'commit', license: 'Άδεια',
-      issuesList: 'Αναφορές και προτάσεις', reportForm: 'Ανάφερε ένα πρόβλημα ή μια ιδέα', reportNote: 'Η φόρμα μας ανοίγει στον περιηγητή και μας στέλνει την αναφορά ή την ιδέα σου.',
-      aboutText: 'Δωρεάν, ανοιχτού κώδικα, χωρίς διαφημίσεις και ιχνηλάτες, πλήρως εκτός σύνδεσης.',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: 'Δωρεάν, χωρίς διαφημίσεις και αγορές μέσα στην εφαρμογή. Κάθε παιχνίδι λειτουργεί και εκτός σύνδεσης.',
-      name: 'Όνομα', country: 'Χώρα', optional: 'προαιρετικό',
-      hint: 'Υπόδειξη', hints: 'Υποδείξεις', notEnoughCoins: 'Δεν φτάνουν τα κέρματα', hintUsed: 'Χρησιμοποιήθηκε υπόδειξη',
-      coinsEarned: 'κέρματα κερδισμένα', playToEarn: 'Παίξε έναν γύρο για να κερδίσεις κέρματα',
-      originT: 'Προέλευση', wikipedia: 'Βικιπαίδεια', keyboard: 'Πληκτρολόγιο', difficulty: 'Δυσκολία',
-      fullscreen: 'Πλήρης οθόνη', exitFullscreen: 'Έξοδος από πλήρη οθόνη',
-      easy: 'Εύκολο', medium: 'Μέτριο', hard: 'Δύσκολο', expert: 'Έμπειρος',
-      today: 'Σήμερα', dailyDone: 'Έγινε σήμερα', dailyOpen: 'Δεν παίχτηκε ακόμα',
-      emptyDaily: 'Τίποτα καταγεγραμμένο αυτή τη μέρα', noAchievements: 'Καμία διάκριση ακόμα',
-      sun: 'Κ', mon: 'Δ', tue: 'Τ', wed: 'Τ', thu: 'Π', fri: 'Π', sat: 'Σ',
-      unlocks: 'Θέματα και χαρακτήρες', unlockCost: 'Ξεκλείδωμα', owned: 'Ξεκλείδωτο', apply: 'Επιλογή',
-      tutorial: 'Πώς παίζεται', gotIt: 'Κατάλαβα', stars: 'αστέρια'
-    },
-    zh: {
-      pnSeat: '玩家{n}', pnRename: '玩家{n}的名字', pnShared: '这个名字会在所有游戏中用于这个座位。',
-      appName: 'Chogan', home: '主页', daily: '每日', league: '联赛',
-      achievements: '成就', profile: '个人', settings: '设置',
-      play: '开始', resume: '继续', newGame: '新游戏', again: '再来一局',
-      cardBack: '牌背', backCarpet: '波斯地毯', backTermeh: '波斯织锦', cardSpeed: '速度', speedSlow: '慢', speedNormal: '正常', speedFast: '快', fourColor: '四色牌',
-      faceToFace: '面对面', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: '两部手机', duoHost: '主机', duoJoin: '加入', duoPick: '一部手机做主机，另一部加入。', duoSearching: '正在寻找另一部手机…', duoConnected: '已连接', duoLost: '连接已断开，正在重新寻找…', duoMismatch: '两部手机版本不同，请都更新', duoError: '无法连接，请重试', duoPermission: '未授予“附近设备”权限：设置 → 应用 → Chogan Plus → 权限', duoBluetooth: '蓝牙已关闭，请打开后重试',
-      seatOne: '玩家一',
-      menu: '菜单', back: '返回', undo: '撤销', close: '关闭', cancel: '取消', result: '结果', seeBoard: '查看棋盘',
-      saveImage: '保存图片', copyText: '复制文字',
-      updateReady: '新版本已就绪', updateNow: '更新',
-      updRow: '更新', updCheck: '检查更新', updChecking: '正在检查…', updLatest: '你使用的是最新版本。', updNew: '有新版本可用。', updFailed: '无法检查更新，请重试。', updDownloading: '新版本仍在下载，请稍后再试。',
-      updStore: '打开商店页面', updStoreNote: '这是你已安装的版本。打开应用页面，看看有没有更新的版本。',
-      installReady: '将 Chogan 安装为应用', installNow: '安装',
-      confirm: '确定', done: '好', next: '下一步', skip: '跳过',
-      start: '开始', pause: '暂停', resumeGame: '继续游戏', restart: '重新开始',
-      quit: '退出到菜单', help: '帮助', share: '分享', copied: '已复制到剪贴板', imageSaved: '已保存到相册',
-      best: '最佳', score: '分数', time: '时间', coins: '金币',
-      newBadge: '新', continueBadge: '继续', todayChallenge: '每日挑战',
-      todayChallengeSub: '每天一道新题，所有人都一样',
-      won: '你赢了', lost: '你输了', finished: '结束',
-      earned: '你获得了', weeklyPoints: '本周积分', tier: '段位',
-      promoted: '晋级', demoted: '降级', stayed: '保级',
-      bronze: '青铜', silver: '白银', gold: '黄金', diamond: '钻石', legend: '传奇',
-      seasonEnds: '赛季结束还有', days: '天', hours: '时', minutes: '分',
-      rank: '排名', points: '积分', you: '你',
-      playIn: 'Play 游戏：{name}', playOut: 'Play 游戏：未登录', playSignIn: '登录',
-      offlineRivals: '离线对手，在本机生成',
-      playBoard: '每周排行榜', playBoardIn: 'Google Play 游戏上的真实玩家。你本周的积分会提交到那里。', playBoardOut: '登录 Play 游戏即可看到真实玩家。', playSeeAll: '在 Play 游戏中查看全部', playBoardEmpty: '本周还没有人得分。',
-      streak: '连续', dayStreak: '天连续', locked: '未解锁',
-      unlockedAt: '解锁于', totalPlays: '局数', playTime: '游戏时长', thisWeek: '本周', lastWeek: '上周', weekMinutes: '游戏时长（分钟）', weekWins: '胜局', weekDays: '游戏天数', weekGames: '玩过的游戏',
-      language: '语言', theme: '主题', themeAuto: '自动', themeLight: '浅色', themeDark: '深色', motion: '动画', motionAuto: '自动', motionOn: '开', motionOff: '关',
-      colors: '配色', colorsDefault: '默认', colorsPaper: '暖纸', colorsSlate: '冷石板', colorsForest: '森林', colorsRose: '玫瑰', colorsContrast: '高对比度', colorsEink: '墨水屏',
-      pattern: '菜单背景', patternNone: '纯色', patternDots: '圆点', patternStripes: '条纹', patternLattice: '斜格', patternGrid: '方格', patternWaves: '波浪', patternRings: '圆环',
-      sfx: '音效', music: '音乐', haptics: '振动', keepAwake: '保持屏幕常亮',
-      resetGame: '重置游戏数据', resetAsk: '确定清除这个游戏的全部数据？',
-      resetWarn: '此操作无法撤销。', resetDone: '已清除',
-      about: '关于', version: '版本', commitHash: '提交', source: '源代码', license: '许可协议',
-      issuesList: '问题与建议列表', reportForm: '报告问题或提出建议', reportNote: '我们的表单会在浏览器中打开，把你的报告或建议发给我们。',
-      aboutText: '免费、开源、无广告、无追踪，完全离线。',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: '免费、无广告、无内购。所有游戏也可离线游玩。',
-      name: '名字', country: '国家', optional: '可选',
-      hint: '提示', hints: '提示', notEnoughCoins: '金币不足', hintUsed: '已使用提示',
-      coinsEarned: '获得金币', playToEarn: '玩一局即可获得金币',
-      originT: '起源', wikipedia: '维基百科', keyboard: '键盘', difficulty: '难度',
-      fullscreen: '全屏', exitFullscreen: '退出全屏',
-      easy: '简单', medium: '中等', hard: '困难', expert: '专家',
-      today: '今天', dailyDone: '今天已完成', dailyOpen: '还没玩',
-      noAchievements: '还没有成就', emptyDaily: '这一天没有记录',
-      sun: '日', mon: '一', tue: '二', wed: '三', thu: '四', fri: '五', sat: '六',
-      unlocks: '主题和角色', unlockCost: '解锁', owned: '已解锁', apply: '选择',
-      tutorial: '玩法', gotIt: '明白了', stars: '星'
-    },
-    de: {
-      pnSeat: 'Spieler {n}', pnRename: 'Name von Spieler {n}', pnShared: 'Dieser Name gilt für diesen Platz in allen Spielen.',
-      appName: 'Chogan', home: 'Start', daily: 'Täglich', league: 'Liga',
-      achievements: 'Erfolge', profile: 'Profil', settings: 'Einstellungen',
-      play: 'Spielen', resume: 'Weiter', newGame: 'Neues Spiel', again: 'Nochmal',
-      cardBack: 'Kartenrücken', backCarpet: 'Teppich', backTermeh: 'Termeh-Brokat', cardSpeed: 'Tempo', speedSlow: 'Langsam', speedNormal: 'Normal', speedFast: 'Schnell', fourColor: 'Vierfarbiges Blatt',
-      faceToFace: 'Gegenüber', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'Zwei Handys', duoHost: 'Gastgeber', duoJoin: 'Beitreten', duoPick: 'Ein Handy ist Gastgeber, das andere tritt bei.', duoSearching: 'Suche das andere Handy…', duoConnected: 'Verbunden', duoLost: 'Verbindung verloren; suche erneut…', duoMismatch: 'Die Handys haben verschiedene Versionen; aktualisiere beide', duoError: 'Keine Verbindung; versuche es erneut', duoPermission: 'Die Berechtigung „Geräte in der Nähe“ fehlt: Einstellungen → Apps → Chogan Plus → Berechtigungen', duoBluetooth: 'Bluetooth ist aus; schalte es ein und versuche es erneut',
-      seatOne: 'Spieler 1',
-      menu: 'Menü', back: 'Zurück', undo: 'Rückgängig', close: 'Schließen', cancel: 'Abbrechen', result: 'Ergebnis', seeBoard: 'Spielfeld ansehen',
-      saveImage: 'Bild speichern', copyText: 'Text kopieren',
-      updateReady: 'Eine neue Version ist da', updateNow: 'Aktualisieren',
-      updRow: 'Updates', updCheck: 'Nach Updates suchen', updChecking: 'Wird geprüft…', updLatest: 'Du hast die neueste Version.', updNew: 'Eine neue Version ist verfügbar.', updFailed: 'Die Suche nach Updates hat nicht geklappt. Versuch es noch einmal.', updDownloading: 'Die neue Version wird noch geladen. Versuche es gleich noch einmal.',
-      updStore: 'Store-Seite öffnen', updStoreNote: 'Das ist die installierte Version. Öffne die Seite der App, um zu sehen, ob es eine neuere gibt.',
-      installReady: 'Chogan als App installieren', installNow: 'Installieren',
-      confirm: 'Bestätigen', done: 'OK', next: 'Weiter', skip: 'Überspringen',
-      start: 'Start', pause: 'Pause', resumeGame: 'Weiter', restart: 'Neu starten',
-      quit: 'Zurück zum Menü', help: 'Hilfe', share: 'Teilen', copied: 'In die Zwischenablage kopiert', imageSaved: 'In der Galerie gespeichert',
-      best: 'Rekord', score: 'Punkte', time: 'Zeit', coins: 'Münzen',
-      newBadge: 'Neu', continueBadge: 'Weiter', todayChallenge: 'Tagesrätsel',
-      todayChallengeSub: 'Jeden Tag ein neues Rätsel, für alle dasselbe',
-      won: 'Gewonnen', lost: 'Verloren', finished: 'Geschafft',
-      earned: 'Verdient', weeklyPoints: 'Wochenpunkte', tier: 'Stufe',
-      promoted: 'Aufgestiegen', demoted: 'Abgestiegen', stayed: 'Stufe gehalten',
-      bronze: 'Bronze', silver: 'Silber', gold: 'Gold', diamond: 'Diamant', legend: 'Legende',
-      seasonEnds: 'Saison endet in', days: 'T', hours: 'Std', minutes: 'Min',
-      rank: 'Platz', points: 'Punkte', you: 'Du',
-      playIn: 'Play Spiele: {name}', playOut: 'Play Spiele: nicht angemeldet', playSignIn: 'Anmelden',
-      offlineRivals: 'Offline-Gegner, auf diesem Gerät erzeugt',
-      playBoard: 'Wochenrangliste', playBoardIn: 'Echte Spieler in Google Play Spiele. Deine Punkte dieser Woche werden dorthin gesendet.', playBoardOut: 'Melde dich bei Play Spiele an, um echte Spieler zu sehen.', playSeeAll: 'Alle in Play Spiele', playBoardEmpty: 'Diese Woche noch keine Punkte.',
-      streak: 'Serie', dayStreak: 'Tage in Folge', locked: 'Gesperrt',
-      unlockedAt: 'Freigeschaltet', totalPlays: 'Spiele', playTime: 'Spielzeit', thisWeek: 'Diese Woche', lastWeek: 'Letzte Woche', weekMinutes: 'Spielzeit (Min.)', weekWins: 'Siege', weekDays: 'Spieltage', weekGames: 'Verschiedene Spiele',
-      language: 'Sprache', theme: 'Design', themeAuto: 'Auto', themeLight: 'Hell', themeDark: 'Dunkel', motion: 'Animationen', motionAuto: 'Auto', motionOn: 'An', motionOff: 'Aus',
-      colors: 'Farbschema', colorsDefault: 'Standard', colorsPaper: 'Warmes Papier', colorsSlate: 'Kühler Schiefer', colorsForest: 'Wald', colorsRose: 'Rosé', colorsContrast: 'Hoher Kontrast', colorsEink: 'E-Ink',
-      pattern: 'Menühintergrund', patternNone: 'Schlicht', patternDots: 'Punkte', patternStripes: 'Streifen', patternLattice: 'Gitter schräg', patternGrid: 'Karo', patternWaves: 'Wellen', patternRings: 'Ringe',
-      sfx: 'Soundeffekte', music: 'Musik', haptics: 'Vibration', keepAwake: 'Bildschirm anlassen',
-      resetGame: 'Spieldaten zurücksetzen', resetAsk: 'Alle Daten dieses Spiels löschen?',
-      resetWarn: 'Das lässt sich nicht rückgängig machen.', resetDone: 'Gelöscht',
-      about: 'Über', version: 'Version', source: 'Quellcode', commitHash: 'Commit', license: 'Lizenz',
-      issuesList: 'Meldungen und Vorschläge', reportForm: 'Problem oder Idee melden', reportNote: 'Unser Formular öffnet sich im Browser und schickt uns deine Meldung oder Idee.',
-      aboutText: 'Kostenlos, Open Source, ohne Werbung, ohne Tracker, komplett offline.',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: 'Kostenlos, ohne Werbung, ohne In-App-Käufe. Alle Spiele laufen auch offline.',
-      name: 'Name', country: 'Land', optional: 'optional',
-      hint: 'Tipp', hints: 'Tipps', notEnoughCoins: 'Nicht genug Münzen', hintUsed: 'Tipp genutzt',
-      coinsEarned: 'Münzen verdient', playToEarn: 'Spiel eine Runde, um Münzen zu verdienen',
-      originT: 'Herkunft', wikipedia: 'Wikipedia', keyboard: 'Tastatur', difficulty: 'Schwierigkeit',
-      fullscreen: 'Vollbild', exitFullscreen: 'Vollbild beenden',
-      easy: 'Leicht', medium: 'Mittel', hard: 'Schwer', expert: 'Experte',
-      today: 'Heute', dailyDone: 'Heute erledigt', dailyOpen: 'Noch nicht gespielt',
-      emptyDaily: 'Für diesen Tag ist nichts gespeichert', noAchievements: 'Noch keine Erfolge',
-      sun: 'So', mon: 'Mo', tue: 'Di', wed: 'Mi', thu: 'Do', fri: 'Fr', sat: 'Sa',
-      unlocks: 'Designs und Figuren', unlockCost: 'Freischalten', owned: 'Freigeschaltet', apply: 'Auswählen',
-      tutorial: 'Anleitung', gotIt: 'Verstanden', stars: 'Sterne'
-    },
-    es: {
-      pnSeat: 'Jugador {n}', pnRename: 'Nombre del jugador {n}', pnShared: 'Este nombre se guarda para este puesto en todos los juegos.',
-      appName: 'Chogan', home: 'Inicio', daily: 'Diario', league: 'Liga',
-      achievements: 'Logros', profile: 'Perfil', settings: 'Ajustes',
-      play: 'Jugar', resume: 'Seguir', newGame: 'Nueva partida', again: 'Otra vez',
-      cardBack: 'Reverso', backCarpet: 'Alfombra', backTermeh: 'Termeh', cardSpeed: 'Velocidad', speedSlow: 'Lenta', speedNormal: 'Normal', speedFast: 'Rápida', fourColor: 'Baraja de cuatro colores',
-      faceToFace: 'Cara a cara', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'Dos móviles', duoHost: 'Anfitrión', duoJoin: 'Unirse', duoPick: 'Un móvil es anfitrión y el otro se une.', duoSearching: 'Buscando el otro móvil…', duoConnected: 'Conectado', duoLost: 'Conexión perdida; buscando de nuevo…', duoMismatch: 'Los móviles tienen versiones distintas; actualiza ambos', duoError: 'No se pudo conectar; vuelve a intentarlo', duoPermission: 'Falta el permiso de dispositivos cercanos: Ajustes → Aplicaciones → Chogan Plus → Permisos', duoBluetooth: 'El Bluetooth está apagado; actívalo y vuelve a intentarlo',
-      seatOne: 'Jugador 1',
-      menu: 'Menú', back: 'Atrás', undo: 'Deshacer', close: 'Cerrar', cancel: 'Cancelar', result: 'Resultado', seeBoard: 'Ver el tablero',
-      saveImage: 'Guardar imagen', copyText: 'Copiar texto',
-      updateReady: 'Hay una versión nueva', updateNow: 'Actualizar',
-      updRow: 'Actualizaciones', updCheck: 'Buscar actualizaciones', updChecking: 'Comprobando…', updLatest: 'Tienes la versión más reciente.', updNew: 'Hay una versión nueva.', updFailed: 'No se pudo comprobar si hay actualizaciones. Vuelve a intentarlo.', updDownloading: 'La nueva versión aún se está descargando. Vuelve a intentarlo en un minuto.',
-      updStore: 'Abrir la página de la tienda', updStoreNote: 'Esta es la versión que tienes instalada. Abre la página de la app para ver si hay una más reciente.',
-      installReady: 'Instala Chogan como app', installNow: 'Instalar',
-      confirm: 'Confirmar', done: 'OK', next: 'Siguiente', skip: 'Saltar',
-      start: 'Empezar', pause: 'Pausa', resumeGame: 'Seguir', restart: 'Reiniciar',
-      quit: 'Salir al menú', help: 'Ayuda', share: 'Compartir', copied: 'Copiado al portapapeles', imageSaved: 'Guardada en la galería',
-      best: 'Récord', score: 'Puntos', time: 'Tiempo', coins: 'Monedas',
-      newBadge: 'Nuevo', continueBadge: 'Seguir', todayChallenge: 'Reto diario',
-      todayChallengeSub: 'Un puzle nuevo cada día, el mismo para todos',
-      won: 'Ganaste', lost: 'Perdiste', finished: 'Terminado',
-      earned: 'Ganado', weeklyPoints: 'Puntos de la semana', tier: 'División',
-      promoted: 'Ascendiste', demoted: 'Descendiste', stayed: 'Sigues en tu división',
-      bronze: 'Bronce', silver: 'Plata', gold: 'Oro', diamond: 'Diamante', legend: 'Leyenda',
-      seasonEnds: 'La temporada termina en', days: 'd', hours: 'h', minutes: 'min',
-      rank: 'Puesto', points: 'Puntos', you: 'Tú',
-      playIn: 'Play Juegos: {name}', playOut: 'Play Juegos: sin sesión', playSignIn: 'Entrar',
-      offlineRivals: 'Rivales sin conexión, creados en este dispositivo',
-      playBoard: 'Clasificación semanal', playBoardIn: 'Jugadores reales en Google Play Juegos. Tus puntos de esta semana se envían allí.', playBoardOut: 'Entra en Play Juegos para ver a jugadores reales.', playSeeAll: 'Ver todos en Play Juegos', playBoardEmpty: 'Aún no hay puntos esta semana.',
-      streak: 'Racha', dayStreak: 'días seguidos', locked: 'Bloqueado',
-      unlockedAt: 'Desbloqueado', totalPlays: 'Partidas', playTime: 'Tiempo de juego', thisWeek: 'Esta semana', lastWeek: 'Semana pasada', weekMinutes: 'Tiempo de juego (min)', weekWins: 'Victorias', weekDays: 'Días jugados', weekGames: 'Juegos distintos',
-      language: 'Idioma', theme: 'Tema', themeAuto: 'Auto', themeLight: 'Claro', themeDark: 'Oscuro', motion: 'Animaciones', motionAuto: 'Auto', motionOn: 'Activadas', motionOff: 'Desactivadas',
-      colors: 'Colores', colorsDefault: 'Predeterminado', colorsPaper: 'Papel cálido', colorsSlate: 'Pizarra fría', colorsForest: 'Bosque', colorsRose: 'Rosa', colorsContrast: 'Alto contraste', colorsEink: 'Tinta electrónica',
-      pattern: 'Fondo del menú', patternNone: 'Liso', patternDots: 'Puntos', patternStripes: 'Rayas', patternLattice: 'Celosía', patternGrid: 'Cuadrícula', patternWaves: 'Ondas', patternRings: 'Anillos',
-      sfx: 'Efectos de sonido', music: 'Música', haptics: 'Vibración', keepAwake: 'Mantener la pantalla encendida',
-      resetGame: 'Borrar datos del juego', resetAsk: '¿Borrar todos los datos de este juego?',
-      resetWarn: 'No se puede deshacer.', resetDone: 'Borrado',
-      about: 'Acerca de', version: 'Versión', commitHash: 'commit', source: 'Código fuente', license: 'Licencia',
-      issuesList: 'Incidencias y sugerencias', reportForm: 'Informar de un problema o idea', reportNote: 'Nuestro formulario se abre en el navegador y nos envía tu informe o idea.',
-      aboutText: 'Gratis, de código abierto, sin anuncios, sin rastreadores, totalmente sin conexión.',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: 'Gratis, sin anuncios, sin compras dentro de la app. Todos los juegos funcionan también sin conexión.',
-      name: 'Nombre', country: 'País', optional: 'opcional',
-      hint: 'Pista', hints: 'Pistas', notEnoughCoins: 'No tienes monedas suficientes', hintUsed: 'Pista usada',
-      coinsEarned: 'monedas ganadas', playToEarn: 'Juega una partida para ganar monedas',
-      originT: 'Origen', wikipedia: 'Wikipedia', keyboard: 'Teclado', difficulty: 'Dificultad',
-      fullscreen: 'Pantalla completa', exitFullscreen: 'Salir de pantalla completa',
-      easy: 'Fácil', medium: 'Media', hard: 'Difícil', expert: 'Experto',
-      today: 'Hoy', dailyDone: 'Hecho hoy', dailyOpen: 'Aún sin jugar',
-      emptyDaily: 'No hay nada guardado para este día', noAchievements: 'Aún no tienes logros',
-      sun: 'D', mon: 'L', tue: 'M', wed: 'X', thu: 'J', fri: 'V', sat: 'S',
-      unlocks: 'Temas y personajes', unlockCost: 'Desbloquear', owned: 'Desbloqueado', apply: 'Elegir',
-      tutorial: 'Cómo se juega', gotIt: 'Entendido', stars: 'estrellas'
-    },
-    ca: {
-      pnSeat: 'Jugador {n}', pnRename: 'Nom del jugador {n}', pnShared: 'Aquest nom es desa per a aquest lloc a tots els jocs.',
-      appName: 'Chogan', home: 'Inici', daily: 'Diari', league: 'Lliga',
-      achievements: 'Assoliments', profile: 'Perfil', settings: 'Ajustos',
-      play: 'Juga', resume: 'Continua', newGame: 'Partida nova', again: 'Una altra vegada',
-      cardBack: 'Revers', backCarpet: 'Catifa', backTermeh: 'Termeh', cardSpeed: 'Velocitat', speedSlow: 'Lenta', speedNormal: 'Normal', speedFast: 'Ràpida', fourColor: 'Baralla de quatre colors',
-      faceToFace: 'Cara a cara', // #1802: the shared Face to face switch in a two-player game's gear
-      duoPhones: 'Dos telèfons', duoHost: 'Crea', duoJoin: 'Uneix-te', duoPick: 'Un telèfon crea la partida i l’altre s’hi uneix.', duoSearching: 'Buscant l’altre telèfon…', duoConnected: 'Connectat', duoLost: 'Connexió perduda; tornant a buscar…', duoMismatch: 'Els dos telèfons tenen versions diferents; actualitza’ls tots dos', duoError: 'No s’ha pogut connectar; torna-ho a provar', duoPermission: 'El permís de dispositius propers està desactivat: Configuració > Aplicacions > Chogan Plus > Permisos', duoBluetooth: 'El Bluetooth està desactivat; activa’l i torna-ho a provar',
-      seatOne: 'Jugador 1',
-      menu: 'Menú', back: 'Enrere', undo: 'Desfés', close: 'Tanca', cancel: 'Cancel·la', result: 'Resultat', seeBoard: 'Mostra el tauler',
-      saveImage: 'Desa la imatge', copyText: 'Copia el text',
-      updateReady: 'Hi ha una versió nova', updateNow: 'Actualitza',
-      updRow: 'Actualitzacions', updCheck: 'Cerca actualitzacions', updChecking: 'Comprovant…', updLatest: 'Tens la versió més recent.', updNew: 'Hi ha una versió nova disponible.', updFailed: 'No s’ha pogut comprovar si hi ha actualitzacions. Torna-ho a provar.', updDownloading: 'La versió nova encara s’està baixant. Torna-ho a provar d’aquí a un minut.',
-      updStore: 'Obre la pàgina de la botiga', updStoreNote: 'Aquesta és la versió que tens instal·lada. Obre la pàgina de l’app per veure si n’hi ha una de més recent.',
-      installReady: 'Instal·la Chogan com una app', installNow: 'Instal·la',
-      confirm: 'Confirma', done: 'D’acord', next: 'Següent', skip: 'Omet',
-      start: 'Comença', pause: 'Pausa', resumeGame: 'Continua', restart: 'Reinicia',
-      quit: 'Surt al menú', help: 'Ajuda', share: 'Comparteix', copied: 'Copiat al porta-retalls', imageSaved: 'Desada a la galeria',
-      best: 'Rècord', score: 'Punts', time: 'Temps', coins: 'Monedes',
-      newBadge: 'Nou', continueBadge: 'Continua', todayChallenge: 'Repte diari',
-      todayChallengeSub: 'Un trencaclosques nou cada dia, el mateix per a tothom',
-      won: 'Has guanyat', lost: 'Has perdut', finished: 'Acabat',
-      earned: 'Has guanyat', weeklyPoints: 'Punts de la setmana', tier: 'Divisió',
-      promoted: 'Has pujat', demoted: 'Has baixat', stayed: 'Et mantens a la divisió',
-      bronze: 'Bronze', silver: 'Plata', gold: 'Or', diamond: 'Diamant', legend: 'Llegenda',
-      seasonEnds: 'La temporada acaba d’aquí a', days: 'd', hours: 'h', minutes: 'min',
-      rank: 'Posició', points: 'Punts', you: 'Tu',
-      playIn: 'Play Jocs: {name}', playOut: 'Play Jocs: sense sessió', playSignIn: 'Inicia sessió',
-      offlineRivals: 'Rivals sense connexió, creats en aquest dispositiu',
-      playBoard: 'Classificació setmanal', playBoardIn: 'Jugadors reals a Google Play Jocs. Els teus punts d’aquesta setmana s’hi envien.', playBoardOut: 'Inicia sessió a Play Jocs per veure jugadors reals.', playSeeAll: 'Mostra’ls tots a Play Jocs', playBoardEmpty: 'Encara no hi ha punts aquesta setmana.',
-      streak: 'Ratxa', dayStreak: 'dies seguits', locked: 'Bloquejat',
-      unlockedAt: 'Desbloquejat', totalPlays: 'Partides', playTime: 'Temps de joc', thisWeek: 'Aquesta setmana', lastWeek: 'Setmana passada', weekMinutes: 'Temps de joc (min)', weekWins: 'Victòries', weekDays: 'Dies jugats', weekGames: 'Jocs diferents',
-      language: 'Idioma', theme: 'Tema', themeAuto: 'Auto', themeLight: 'Clar', themeDark: 'Fosc', motion: 'Animacions', motionAuto: 'Auto', motionOn: 'Activades', motionOff: 'Desactivades',
-      colors: 'Colors', colorsDefault: 'Per defecte', colorsPaper: 'Paper càlid', colorsSlate: 'Pissarra freda', colorsForest: 'Bosc', colorsRose: 'Rosa', colorsContrast: 'Contrast alt', colorsEink: 'Tinta electrònica',
-      pattern: 'Fons del menú', patternNone: 'Llis', patternDots: 'Punts', patternStripes: 'Ratlles', patternLattice: 'Gelosia', patternGrid: 'Quadrícula', patternWaves: 'Ones', patternRings: 'Anells',
-      sfx: 'Efectes de so', music: 'Música', haptics: 'Vibració', keepAwake: 'Mantén la pantalla encesa',
-      resetGame: 'Esborra les dades del joc', resetAsk: 'Vols esborrar totes les dades d’aquest joc?',
-      resetWarn: 'No es pot desfer.', resetDone: 'Esborrat',
-      about: 'Quant a', version: 'Versió', commitHash: 'commit', source: 'Codi font', license: 'Llicència',
-      issuesList: 'Incidències i suggeriments', reportForm: 'Informa d’un problema o idea', reportNote: 'El nostre formulari s’obre al navegador i ens envia el teu informe o idea.',
-      aboutText: 'Gratuït, de codi obert, sense anuncis, sense rastrejadors, totalment sense connexió.',
-      appNamePlus: 'Chogan Plus', aboutTextPlus: 'Gratuït, sense anuncis, sense compres dins l’app. Tots els jocs funcionen també sense connexió.',
-      name: 'Nom', country: 'País', optional: 'opcional',
-      hint: 'Pista', hints: 'Pistes', notEnoughCoins: 'No tens prou monedes', hintUsed: 'Pista usada',
-      coinsEarned: 'monedes guanyades', playToEarn: 'Juga una partida per guanyar monedes',
-      originT: 'Origen', wikipedia: 'Viquipèdia', keyboard: 'Teclat', difficulty: 'Dificultat',
-      fullscreen: 'Pantalla completa', exitFullscreen: 'Surt de pantalla completa',
-      easy: 'Fàcil', medium: 'Mitjana', hard: 'Difícil', expert: 'Expert',
-      today: 'Avui', dailyDone: 'Fet avui', dailyOpen: 'Encara sense jugar',
-      emptyDaily: 'No hi ha res desat per a aquest dia', noAchievements: 'Encara no tens assoliments',
-      sun: 'Dg', mon: 'Dl', tue: 'Dt', wed: 'Dc', thu: 'Dj', fri: 'Dv', sat: 'Ds',
-      unlocks: 'Temes i personatges', unlockCost: 'Desbloqueja', owned: 'Desbloquejat', apply: 'Tria',
-      tutorial: 'Com s’hi juga', gotIt: 'Entesos', stars: 'estrelles'
     }
-  };
+  }
   var localStrings = (function () { var o = {}; for (var i = 0; i < LOCALES.length; i++) o[LOCALES[i].code] = {}; return o; })();
 
   Chogan.strings = function (obj) {
@@ -1405,12 +660,8 @@
     }
     var s = (localStrings[l] || {})[key];
     if (s === undefined) s = (STR[l] || {})[key];
-    // انگلیسی پیش از فارسی: زبانی که هنوز کامل ترجمه نشده باید خوانا بماند،
-    // نه اینکه وسط متنش فارسی راست‌به‌چپ بیفتد.
     if (s === undefined) s = localStrings.en[key];
     if (s === undefined) s = STR.en[key];
-    if (s === undefined) s = localStrings.fa[key];
-    if (s === undefined) s = STR.fa[key];
     if (s === undefined) s = key;
     if (vars) {
       for (var k in vars) s = s.split('{' + k + '}').join(vars[k]);
@@ -1418,12 +669,7 @@
     return s;
   };
 
-  var FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
-  Chogan.num = function (v) {
-    var s = String(v);
-    if (state.settings.lang !== 'fa') return s;
-    return s.replace(/\d/g, function (d) { return FA_DIGITS[+d]; });
-  };
+  Chogan.num = function (v) { return String(v); };
   Chogan.time = function (ms) {
     var total = Math.max(0, Math.floor(ms / 1000));
     var h = Math.floor(total / 3600);
@@ -1488,13 +734,13 @@
     var loc = localeOf(state.settings.lang);
     document.documentElement.lang = loc.tag;
     document.documentElement.dir = loc.dir;
-    // منیفست عوض نمی‌شود. یک فایل داریم با name_localized و مرورگر خودش
-    // بر اساس زبان دستگاه انتخاب می‌کند. جابه‌جا کردن لینک، اسم را موقع نصب
-    // قفل می‌کرد: هر کس با دستگاه فارسی نصب می‌کرد، بعد از عوض کردن زبانِ
-    // دستگاه هم اسم فارسی می‌ماند.
-    // عنوان صفحه هم اسم اپ را نشان می‌دهد و باید با زبان عوض شود
+    // The manifest does not change. We keep one file with name_localized and the browser picks
+    // by the device language. Swapping the link locked the name at install
+    // time: anyone installing on a Persian device kept the Persian name even after changing the
+    // device language.
+    // The page title also shows the app name and must follow the language
     if (Chogan.pageTitle) {
-      try { document.title = Chogan.pageTitle(); } catch (e) { /* عنوان قبلی بماند */ }
+      try { document.title = Chogan.pageTitle(); } catch (e) { /*  keep the previous title  */ }
     }
   };
   Chogan.setLang = function (l) {
@@ -1504,7 +750,7 @@
     if (Chogan.onLangChange) Chogan.onLangChange();
   };
 
-  /* ============================================================== تم */
+  /*  ============================================================== Theme  */
 
   Chogan.applyTheme = function () {
     var t = state.settings.theme;
@@ -1581,8 +827,8 @@
     Chogan.applyMotion();
   };
 
-  // رنگ شش‌رقمی به rgba با شفافیت دلخواه. عمداً از color-mix استفاده نمی‌کنیم
-  // چون وب‌ویوهای قدیمی اندروید آن را نمی‌فهمند و رنگ کلاً می‌افتد.
+  // Six-digit colour to rgba with a chosen alpha. We deliberately avoid color-mix
+  // because old Android WebViews do not understand it and the colour breaks entirely.
   Chogan.alpha = function (hex, a) {
     var h = String(hex).replace('#', '');
     if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
@@ -1591,8 +837,8 @@
     return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
   };
 
-  // رنگ تأکید هر بازی روی ریشه می‌نشیند تا همه‌ی توکن‌ها از آن پیروی کنند.
-  // رنگ نرم نیمه‌شفاف است تا هم روی تم روشن هم تاریک درست بنشیند.
+  // Each game's accent colour sits on the root so every token follows it.
+  // The soft colour is semi-transparent so it sits correctly on both light and dark themes.
   // The ink for text on a game's accent in the dark theme: white or the dark
   // ink, whichever contrasts more. A fixed dark ink read at 2.4:1 on Bowling's
   // blue and below 4.5:1 on 25 of 35 accents (#394). The light theme keeps
@@ -1646,8 +892,8 @@
     }
   };
 
-  /* ============================================================= صدا */
-  /* همه‌ی صداها رویه‌ای‌اند. هیچ فایل صوتی‌ای در بسته نیست. */
+  /*  ============================================================= Audio  */
+  /*  All sounds are procedural. No audio file ships in the bundle.  */
 
   var AC = null, master = null, sfxBus = null, musBus = null, audioReady = false;
 
@@ -1664,7 +910,7 @@
 
   function now() { return AC ? AC.currentTime : 0; }
 
-  // یک نت ساده با پاکت نمایی
+  // A simple note with an exponential envelope
   function tone(opt) {
     if (!AC || !state.settings.sfx) return;
     var t0 = opt.at || now();
@@ -1871,7 +1117,7 @@
     }
   };
 
-  /* --------- موسیقی پس‌زمینه: حلقه‌ی کوتاه و ملایم، هر بازی یک حال */
+  /*  --------- Background music: a short, gentle loop, one mood per game  */
 
   // Ordered as the Profile lists them. The first five were the per-page moods and keep their
   // numbers exactly; every optional field below defaults to what those five always did (#1526).
@@ -2022,7 +1268,7 @@
   function scheduleMusic() {
     if (!AC || !music.playing || !music.mood) return;
     var m = music.mood;
-    var spb = 60 / m.bpm / 2;          // نیم‌ضرب
+    var spb = 60 / m.bpm / 2;          // half-time
     var steps = m.steps || 8;
     var horizon = now() + 0.6;
     if (!music.out) { music.out = AC.createGain(); music.out.connect(musBus); music.outTrack = music.mood.id; }
@@ -2036,7 +1282,7 @@
       var leadOct = m.leadOct === undefined ? 1 : m.leadOct;
 
       if (m.pad && (m.padAt ? m.padAt.indexOf(inBar) >= 0 : inBar === 0)) {
-        // پد آرام
+        // soft pad
         (m.padNotes || [0, 2, 4]).forEach(function (d, i) {
           var low = m.padLow === undefined ? -1 : m.padLow;
           swell(m.pad, noteFreq(m, chord + d, i === 0 ? low : 0), t, m.padGain || 0.06, m.padAttack || 0.4, spb * (m.padLen || steps));
@@ -2058,7 +1304,7 @@
       } else if (m.style === 'arp') {
         pluck(leadType, noteFreq(m, chord + m.notes[inBar % m.notes.length], leadOct), t, m.leadGain, 0.01, spb * 0.9, spb);
       } else if (inBar % (m.every || 2) === 0 && Math.random() < (m.density || 0.55)) {
-        // ملودی پراکنده
+        // sparse melody
         var deg = chord + [0, 2, 4, 6][Math.floor(Math.random() * 4)];
         var len = m.leadLen || 1.6;
         pluck(leadType, noteFreq(m, deg, leadOct), t, m.leadGain || 0.035, 0.02, spb * len, spb * (len + 0.4));
@@ -2087,7 +1333,7 @@
       if (!AC) return;
       if (AC.state === 'suspended') AC.resume();
       var f = SFX[name];
-      if (f) { try { f(); } catch (e) { /* صدا هیچ‌وقت نباید بازی را بخواباند */ } }
+      if (f) { try { f(); } catch (e) { /*  audio must never stall the game  */ } }
     },
     music: function (moodName) {
       music.moodName = moodName;
@@ -2119,7 +1365,7 @@
         musBus.gain.cancelScheduledValues(now());
         musBus.gain.setValueAtTime(musBus.gain.value, now());
         musBus.gain.linearRampToValueAtTime(0.0001, now() + d);
-      } catch (e) { /* بی‌خیال */ }
+      } catch (e) { /*  ignore  */ }
       stopBed(d);
       music.playing = false;
       if (music.timer) { clearInterval(music.timer); music.timer = null; }
@@ -2543,7 +1789,7 @@
   };
   /* ==== SIGNAL TONE END ==== */
 
-  /* =========================================================== لرزش */
+  /*  =========================================================== Haptics  */
 
   var HAPTICS = {
     tap: [8],
@@ -2558,9 +1804,9 @@
     if (!state.settings.haptics) return;
     if (!global.navigator || !global.navigator.vibrate) return;
     var p = HAPTICS[type] || HAPTICS.tap;
-    try { global.navigator.vibrate(p); } catch (e) { /* دستگاه پشتیبانی نمی‌کند */ }
+    try { global.navigator.vibrate(p); } catch (e) { /*  the device does not support it  */ }
   };
-  // بازخورد استاندارد یک لمس: صدا + لرزش با هم
+  // Standard tap feedback: sound + haptics together
   Chogan.feedback = function (kind) {
     var map = { tap: ['tap', 'tap'], select: ['select', 'select'], good: ['good', 'success'],
       bad: ['bad', 'error'], win: ['win', 'win'], coin: ['coin', 'success'], place: ['place', 'tap'], clack: ['clack', 'tap'], flint: ['flint', 'tap'],
@@ -2571,7 +1817,7 @@
     if (m[1]) Chogan.haptic(m[1]);
   };
 
-  /* =========================================================== سکه */
+  /*  =========================================================== Coins  */
 
   function isPrice(n) { return typeof n === 'number' && n > 0 && Math.floor(n) === n && n < Infinity; }
   var coinsApi = {
@@ -2609,10 +1855,10 @@
   Chogan.counter = function (key) { return state.counters[key] || 0; };
   Chogan.bump = bump;
 
-  /* ======================================================= دستاوردها */
+  /*  ======================================================= Awards  */
 
-  // متن دستاورد به زبان جاری، و اگر ترجمه نشده به انگلیسی. منو هم از همین
-  // استفاده می‌کند تا منطق زبان دو جا تکرار نشود.
+  // Award text in the current language, or English if untranslated. The menu also uses
+  // this so the language logic is not duplicated.
   Chogan.achText = function (d) {
     var l = state.settings.lang;
     // a description that names a colour has an E-ink wording beside it (#2010)
@@ -3290,7 +2536,7 @@
       });
       return true;
     },
-    // بررسی دستاوردهای عمومی که فقط به شمارنده‌ها وابسته‌اند
+    // Check generic awards that depend only on counters
     check: function () {
       var s = state.stats;
       var c = state.counters;
@@ -3312,7 +2558,7 @@
   };
   Chogan.achievements = achApi;
 
-  /* ============================================================ لیگ */
+  /*  ============================================================ League  */
 
   var TIERS = [
     { id: 1, key: 'bronze',  color: '#B08050', up: 300,  down: -1 },
@@ -3322,11 +2568,11 @@
     { id: 5, key: 'legend',  color: '#A57BD1', up: -1,   down: 1900 }
   ];
 
-  // فصل از شنبه شروع می‌شود. کلید فصل، تاریخ همان شنبه است.
+  // The season starts on Saturday. The season key is that Saturday's date.
   function seasonStart(d) {
     d = d ? new Date(d.getTime()) : new Date();
     d.setHours(0, 0, 0, 0);
-    var back = (d.getDay() + 1) % 7;   // getDay: یکشنبه=۰، شنبه=۶
+    var back = (d.getDay() + 1) % 7;   // getDay: Sunday=0, Saturday=6
     d.setDate(d.getDate() - back);
     return d;
   }
@@ -3361,11 +2607,11 @@
     if (newTier >= 5) achApi.unlock('tier-legend');
   }
 
-  // حریف‌های آفلاین. ساخته‌شده روی همین دستگاه از بذر فصل و شناسه‌ی ناشناس.
-  // هیچ شبکه‌ای در کار نیست و در رابط کاربری هم همین را می‌گوییم.
-  var BOT_NAMES = ['آرش', 'نیلوفر', 'کاوه', 'مهسا', 'بهرام', 'رؤیا', 'سامان', 'پریسا', 'تورج', 'شیرین',
+  // Offline rivals. Built on this device from the season seed and the anonymous id.
+  // No network is involved, and the UI says so.
+  var BOT_NAMES = ['Arash', 'Niloufar', 'Kaveh', 'Mahsa', 'Bahram', 'Roya', 'Saman', 'Parisa', 'Touraj', 'Shirin',
     'Lena', 'Mateo', 'Yuki', 'Omar', 'Ingrid', 'Diego', 'Anya', 'Kwame', 'Sofia', 'Noor',
-    'رستم', 'گلنار', 'Hugo', 'Mira', 'Tariq', 'Elif', 'Jonas', 'Priya'];
+    'Rostam', 'Gulnar', 'Hugo', 'Mira', 'Tariq', 'Elif', 'Jonas', 'Priya'];
   var BOT_COUNTRIES = ['IR', 'IR', 'IR', 'DE', 'ES', 'JP', 'EG', 'SE', 'MX', 'TR', 'IN', 'BR', 'FR', 'GH', 'IT', 'NL'];
 
   function leagueTable() {
@@ -3379,7 +2625,7 @@
     var rows = [];
     var names = r.shuffle(BOT_NAMES).slice(0, 19);
     for (var i = 0; i < 19; i++) {
-      // توان هر حریف بین ۰٫۳ تا ۱٫۲۵ برابر آستانه‌ی صعود
+      // Each rival's strength is 0.3 to 1.25 times the promotion threshold
       var power = 0.3 + r() * 0.95;
       var pts = Math.round(target * power * (0.15 + 0.85 * elapsed) * (0.9 + r() * 0.2));
       rows.push({
@@ -3425,7 +2671,7 @@
   };
   Chogan.league = leagueApi;
 
-  /* ============================================================ آمار */
+  /*  ============================================================ Stats  */
 
   function touchStreak() {
     var s = state.stats.streak;
@@ -3486,10 +2732,10 @@
       if (!state.stats.byGame[id]) state.stats.byGame[id] = { plays: 0, wins: 0, timeMs: 0, best: {} };
       return state.stats.byGame[id];
     },
-    // ثبت پایان یک دور. تنها راه ورود امتیاز به لیگ و سکه به کیف.
+    // Record the end of a round. The only way points reach the league and coins reach the wallet.
     record: function (o) {
       var g = statsApi.game(o.gameId);
-      // ادامه‌ی یک نشست (مثل حالت بی‌پایان بعد از برد) بازی تازه نیست
+      // Continuing a session (such as endless mode after a win) is not a new game
       if (!o.continued) { g.plays++; state.stats.plays++; }
       if (o.won) g.wins++;
       g.timeMs += Math.max(0, o.timeMs || 0);
@@ -3503,7 +2749,7 @@
       achApi.check();
       return { points: pts, coins: o.coins || 0 };
     },
-    // بهترین‌ها: کمترین بهتر است یا بیشترین، بسته به نوع
+    // Bests: lower is better or higher is better, depending on the type
     best: function (gameId, key, value, lowerIsBetter) {
       var g = statsApi.game(gameId);
       var cur = g.best[key];
@@ -3516,10 +2762,10 @@
       var g = state.stats.byGame[gameId];
       return g && g.best ? g.best[key] : undefined;
     },
-    // ثبت چالش روزانه
-    // فقط اولین نتیجه‌ی هر روز ثبت می‌شود. بازی دوباره‌ی همان روز نباید رکورد
-    // ثبت‌شده را عوض کند — وگرنه یک باخت، بردِ صبح را پاک می‌کرد.
-    // خروجی می‌گوید ثبت شد یا نه، تا بازی بداند پاداش روزانه بدهد یا ندهد.
+    // Record the daily challenge
+    // Only the first result of each day is recorded. Replaying that day must not change the
+    // recorded result — otherwise one loss would wipe out the morning's win.
+    // The return value says whether it was recorded, so the game knows whether to give the daily reward.
     daily: function (gameId, date, payload) {
       if (!state.stats.daily[date]) state.stats.daily[date] = {};
       if (state.stats.daily[date][gameId]) return false;
@@ -3653,7 +2899,7 @@
     }
   };
 
-  /* ==================================================== اشتراک‌گذاری */
+  /*  ==================================================== Sharing  */
 
   // A shared record is only a challenge if the friend can open the game and try to beat it
   // (#1069). The canonical address, not the page's own origin: a copy of the app on
@@ -3664,13 +2910,12 @@
     return text.indexOf(url) >= 0 ? text : (text ? text + '\n' : '') + url;
   };
 
-  // The first lines of every game's share text (#1484). Each game wrote them itself, in
-  // Persian, so a player in English or German sent friends 'چوگان · …' whatever the app
-  // said. Chogan.game sets the name; extra (a size, a level) joins the first line.
+  // The first lines of every game's share text (#1484). Chogan.game sets the name;
+  // extra (a size, a level) joins the first line.
   var shareName = null;
   Chogan.shareHead = function (daily, extra) {
     var l = state.settings.lang;
-    var n = shareName ? (shareName[l] || shareName.en || shareName.fa || '') : '';
+    var n = shareName ? (shareName[l] || shareName.en || '') : '';
     return Chogan.t('appName') + (n ? ' · ' + n : '') + (extra ? ' · ' + extra : '') +
       (daily ? '\n' + Chogan.t('daily') + ' ' + daily : '');
   };
@@ -3683,9 +2928,9 @@
     copyText(text);
   };
 
-  /* ------------------------------------------------- کارت تصویری نتیجه */
-  // یک بوم ۱۰۸۰×۱۳۵۰ که برند، عنوان، تخته‌ی پایانی و ردیف‌های نتیجه را
-  // می‌کشد. تخته را خود بازی می‌کشد چون فقط او مدلش را می‌داند.
+  /*  ------------------------------------------------- Result image card  */
+  // A 1080×1350 canvas that draws the brand, title, final board and result rows.
+  // The game draws the board itself because only it knows the model.
   var CARD_W = 1080, CARD_H = 1500;
 
   function cssVar(name, fallback) {
@@ -3695,7 +2940,7 @@
     } catch (e) { return fallback; }
   }
 
-  // roundRect در وب‌ویوهای قدیمی نیست
+  // roundRect is missing in old WebViews
   function rrect(g, x, y, w, h, r) {
     // a box narrower than nothing (Goose's board on an Android 8 WebView, #1303) gave a
     // negative radius, and arcTo throws on one, which stopped the game from starting
@@ -3712,8 +2957,8 @@
 
   function fontsReady() {
     if (document.fonts && document.fonts.ready) {
-      // یک بار متن فارسی را بخواه تا فونت متغیر واقعاً بار شود
-      try { document.fonts.load('700 76px Vazirmatn', 'چوگان'); } catch (e) { /* مهم نیست */ }
+      // Ask for the UI font once so it is ready when the result card is drawn
+      try { document.fonts.load('700 76px Nunito', 'Chogan'); } catch (e) { /* ignore */ }
       return document.fonts.ready.catch(function () { });
     }
     return Promise.resolve();
@@ -3726,7 +2971,7 @@
       cv.width = CARD_W; cv.height = CARD_H;
       var g = cv.getContext('2d');
       var rtl = document.documentElement.dir === 'rtl';
-      var fam = 'Vazirmatn, system-ui, sans-serif';
+      var fam = 'Nunito, system-ui, sans-serif';
       var col = {
         bg: cssVar('--c-bg', '#FBF6EF'),
         surface: cssVar('--c-surface', '#FFFFFF'),
@@ -3740,12 +2985,12 @@
         gold: cssVar('--c-gold', '#D9A441'),
         game: cssVar('--game', '') || cssVar('--c-accent', '#D9A441')
       };
-      try { g.direction = rtl ? 'rtl' : 'ltr'; } catch (e) { /* پشتیبانی نشد */ }
+      try { g.direction = rtl ? 'rtl' : 'ltr'; } catch (e) { /*  not supported  */ }
 
       var START = rtl ? 'right' : 'left', END = rtl ? 'left' : 'right';
       var PAD = 84;
-      var xs = rtl ? CARD_W - PAD : PAD;      // لبه‌ی شروع خط
-      var xe = rtl ? PAD : CARD_W - PAD;      // لبه‌ی پایان خط
+      var xs = rtl ? CARD_W - PAD : PAD;      // start edge of the line
+      var xe = rtl ? PAD : CARD_W - PAD;      // end edge of the line
 
       g.fillStyle = col.bg;
       g.fillRect(0, 0, CARD_W, CARD_H);
@@ -3753,7 +2998,7 @@
       rrect(g, 36, 36, CARD_W - 72, CARD_H - 72, 56);
       g.fill();
 
-      // برند
+      // brand
       g.textBaseline = 'alphabetic';
       g.textAlign = START;
       g.fillStyle = col.game;
@@ -3769,7 +3014,7 @@
       g.strokeStyle = col.line; g.lineWidth = 3;
       g.beginPath(); g.moveTo(PAD, 186); g.lineTo(CARD_W - PAD, 186); g.stroke();
 
-      // عنوان
+      // title
       var y = 268;
       g.textAlign = 'center';
       g.fillStyle = col.text;
@@ -3788,14 +3033,14 @@
         y += 12;
       }
 
-      // تخته
+      // board
       var lines = o.lines || [];
       var rowH = 74;
       var listH = lines.length * rowH;
       var footTop = CARD_H - PAD - 40;
       var boxTop = y + 44;
       var boxBottom = footTop - listH - 44;
-      // بدون تخته، ردیف‌ها می‌آیند بالا تا کارت وسطش خالی نماند
+      // Without a board the rows move up so the card does not stay empty in the middle
       var box = o.paint
         ? { x: PAD, y: boxTop, w: CARD_W - PAD * 2, h: Math.max(160, boxBottom - boxTop) }
         : { x: PAD, y: boxTop, w: CARD_W - PAD * 2, h: Math.max(0, (boxBottom - boxTop) / 3) };
@@ -3805,11 +3050,11 @@
           g.translate(box.x, box.y);
           g.beginPath(); g.rect(0, 0, box.w, box.h); g.clip();
           o.paint(g, box.w, box.h, col);
-        } catch (e) { /* تخته نکشیده شد، بقیه‌ی کارت سالم است */ }
+        } catch (e) { /*  the board was not drawn; the rest of the card is fine  */ }
         g.restore();
       }
 
-      // ردیف‌های نتیجه
+      // result rows
       var ly = box.y + box.h + 44;
       lines.forEach(function (l, i) {
         if (i) {
@@ -3827,7 +3072,7 @@
         ly += rowH;
       });
 
-      // پابرگ
+      // footer
       g.textAlign = 'center';
       g.fillStyle = col.faint;
       g.font = '600 28px ' + fam;
@@ -3860,7 +3105,7 @@
     });
   }
 
-  // متن همیشه همراه عکس می‌رود تا جایی که عکس پشتیبانی نمی‌شود دست خالی نماند
+  // Text always goes with the image so a place without image support is not left empty-handed
   Chogan.shareCard = function (o) {
     var text = o.text || '';
     Chogan.card(o).then(function (cv) {
@@ -3907,7 +3152,7 @@
     if (file) {
       actions.push({
         label: Chogan.t('share'), kind: 'primary', keepOpen: true, onClick: function () {
-          nav.share({ files: [file], text: text }).catch(function () { /* لغو شد */ });
+          nav.share({ files: [file], text: text }).catch(function () { /*  cancelled  */ });
         }
       });
     } else if (nav && nav.share) {
@@ -3933,7 +3178,7 @@
       actions: actions,
       closeButton: true,
       onClose: function () {
-        // آدرس شیء را آزاد کن وگرنه تا بسته شدن صفحه در حافظه می‌ماند
+        // Release the object URL or it stays in memory until the page closes
         if (blob && global.URL && URL.revokeObjectURL) setTimeout(function () { URL.revokeObjectURL(url); }, 400);
       }
     });
@@ -3954,11 +3199,11 @@
       document.execCommand('copy');
       document.body.removeChild(ta);
       done();
-    } catch (e) { /* بی‌خیال */ }
+    } catch (e) { /*  ignore  */ }
   }
 
-  /* ====================================================== آیکون‌های SVG */
-  /* همه اینلاین‌اند. هیچ تصویر بیرونی و هیچ فونت آیکونی در کار نیست. */
+  /*  ====================================================== SVG icons  */
+  /*  All inline. No external image and no icon font.  */
 
   var ICON = {
     home: 'M3 10.6 12 3l9 7.6M5.6 9.4V20a1 1 0 0 0 1 1h3.2v-5.4h4.4V21h3.2a1 1 0 0 0 1-1V9.4',
@@ -4052,12 +3297,12 @@
     };
   })();
 
-  /* ------------------------------------------------------ تمام‌صفحه */
-  // اپ چندصفحه‌ای است و هر بازی سند خودش را دارد، پس مرورگر با هر ناوبری از
-  // تمام‌صفحه بیرون می‌آید. دکمه هم در منو و هم در نوار بازی می‌نشیند تا
-  // برگرداندنش یک ضربه باشد. اپ نصب‌شده روی دسکتاپ پنجره‌ی نواردار است و
-  // تمام‌صفحه به کارش می‌آید، پس فقط وقتی پنهان است که از قبل تمام‌صفحه باشد
-  // یا داخل اپ اندروید (#108).
+  /*  ------------------------------------------------------ Fullscreen  */
+  // The app is multi-page and each game has its own document, so the browser leaves
+  // fullscreen on every navigation. The button sits in both the menu and the game bar so
+  // restoring it takes one tap. An installed desktop app is a window with a title bar, and
+  // fullscreen helps, so it is hidden only when it was already fullscreen
+  // or inside the Android app (#108).
   Chogan.fullscreen = {
     // In the Android app the WebView has no Fullscreen API, so the app's own bridge hides
     // the system bars instead (#715). Older APKs have no setImmersive and keep no button.
@@ -4090,7 +3335,7 @@
         return document.documentElement.requestFullscreen({ navigationUI: 'hide' });
       } catch (e) { return Promise.reject(e); }
     },
-    // دکمه‌ای که خودش برچسب و آیکونش را با وضعیت به‌روز نگه می‌دارد
+    // A button that keeps its own label and icon in sync with the state
     button: function (extraClass) {
       if (!Chogan.fullscreen.available()) return null;
       var btn = el('button', { class: 'ch-iconbtn' + (extraClass ? ' ' + extraClass : ''), type: 'button' });
@@ -4104,9 +3349,9 @@
       };
       btn.addEventListener('click', function () {
         Chogan.feedback('tap');
-        // درخواست باید روی همین ضربه باشد، وگرنه مرورگر ردش می‌کند
+        // The request must be on this same tap, or the browser rejects it
         var p = Chogan.fullscreen.toggle();
-        if (p && p.catch) p.catch(function () { /* کاربر یا مرورگر نخواست */ });
+        if (p && p.catch) p.catch(function () { /*  the user or browser declined  */ });
       });
       document.addEventListener('fullscreenchange', sync);
       sync();
@@ -4237,10 +3482,8 @@
   Chogan.cards = (function () {
     var GLYPH = ['♣︎', '♦︎', '♥︎', '♠︎'];
     var RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-    // In Persian the corners read تـک، سـرباز، بـی‌بی، شـاه and Persian digits (#428)
-    var RANKS_FA = ['تـ', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹', '۱۰', 'سـ', 'بـ', 'شـ'];
     // the index a player reads in the corner of a card; RANKS stays the games' own notation
-    function rankText(r) { return (state.settings.lang === 'fa' ? RANKS_FA : RANKS)[r]; }
+    function rankText(r) { return RANKS[r]; }
     var GOLD = '#D4A72C', GOLD2 = '#A9801A', SKIN = '#F2D3B1', SKIN2 = '#E2B994', INK = '#1E1A17', CURL = '#4A403A',
       ROSE = '#E8A39A', CREAM = '#F7EBD0', PEARL = '#FBF5E6', RUBY = '#C0392B', EMER = '#2E8B57';
     function f(n) { return Math.round(n * 100) / 100; }
@@ -4617,7 +3860,7 @@
       'stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
   };
 
-  /* شخصیت‌های تزئینی. ساده، دوست‌داشتنی، تماماً وکتور. */
+  /*  Decorative characters. Simple, friendly, entirely vector.  */
   var MASCOT = {
     fox: '<svg viewBox="0 0 120 120" width="{S}" height="{S}" aria-hidden="true">' +
       '<path d="M22 40 26 16l20 12z" fill="#E07A5F"/><path d="M98 40 94 16 74 28z" fill="#E07A5F"/>' +
@@ -4655,7 +3898,7 @@
   };
   Chogan.mascotNames = Object.keys(MASCOT);
 
-  /* ====================================================== رابط کاربری */
+  /*  ====================================================== UI  */
 
   var ui = {};
 
@@ -4668,7 +3911,7 @@
     return h;
   };
 
-  // نوار آپدیت. اعلان موقت به درد نمی‌خورد چون تا کاربر تصمیم نگیرد باید بماند.
+  // Update bar. A temporary toast is no use because it must stay until the player decides.
   ui.updateBar = function (onGo) {
     var existing = document.querySelector('.ch-update:not(.ch-install)');
     if (existing) return existing;
@@ -4780,8 +4023,8 @@
 
   ui.toast = function (o) {
     var host = ui.toastHost();
-    // همان پیام دوباره روی هم چیده نمی‌شود: پیام موجود دوباره زمان می‌گیرد. با چند ضربه‌ی
-    // پشت سر هم ده اعلان یکسان کل صفحه را می‌پوشاند (#139).
+    // The same message is not stacked again: the existing one gets more time. Several taps
+    // in a row would cover the whole screen with ten identical notices (#139).
     var key = (o.title || '') + '\u0000' + (o.sub || '');
     for (var i = 0; i < host.children.length; i++) {
       var old = host.children[i];
@@ -5185,13 +4428,13 @@
       closed = true;
       backStack.splice(backStack.indexOf(entry), 1);
       if (watcher) watcher.destroy();
-      // پنجره ۱۱۰ میلی‌ثانیه محو می‌شود و تا وقتی در DOM است کلیک می‌گیرد.
-      // بدون این، دو ضربه‌ی پشت سر هم روی «تأیید» دو بار سکه خرج می‌کرد.
+      // The dialog fades for 110 ms and keeps catching clicks while it is in the DOM.
+      // Without this, two quick taps on "Confirm" would spend coins twice.
       scrim.style.pointerEvents = 'none';
       scrim.style.animation = 'ch-fade var(--t-fast) reverse';
       setTimeout(function () { if (scrim.parentNode) scrim.parentNode.removeChild(scrim); }, 110);
       document.removeEventListener('keydown', onKey);
-      // از هر مسیری که بسته شد — دکمه، ضربدر، Escape یا کلیک بیرون — یک بار صدا می‌خورد
+      // Whichever way it closes — button, X, Escape or an outside click — the sound plays once
       // a throwing onClose must not leave the game paused for good (#1366)
       try { if (o.onClose) o.onClose(via || 'action'); } finally { if (reads) readingClosed(); }
     };
@@ -5202,7 +4445,7 @@
           class: 'ch-btn ' + (a.kind === 'primary' ? 'ch-btn--primary' : (a.kind === 'danger' ? 'ch-btn--danger' : '')),
           type: 'button',
           onclick: function () {
-            // اکشن‌های keepOpen عمداً چند بار اجرا می‌شوند؛ بقیه فقط یک بار
+            // keepOpen actions deliberately run several times; the rest run once
             if (a.keepOpen !== true && closed) return;
             Chogan.feedback('tap');
             if (a.keepOpen !== true) close('action');
@@ -5224,7 +4467,7 @@
           if (to) { e.preventDefault(); to.focus(); }
         }
       }
-      // ضربدر که باشد، Escape هم باید کار کند حتی وقتی کلیک بیرون بسته است
+      // when there is an X, Escape must also work even when outside-click closing is off
       // preventDefault: otherwise the same Escape also reaches the next dialog's CloseWatcher
       // only the top dialog takes it: one Escape used to close the whole pile, locked or not
       if (e.key === 'Escape' && backStack[backStack.length - 1] === entry && (o.dismissable !== false || o.closeButton)) { e.preventDefault(); close('escape'); }
@@ -5274,7 +4517,7 @@
       } catch (e) { watcher = null; /* refused: the button still closes it */ }
     }
     if (entry.run && global.CloseWatcher) watch();
-    // ضربدر اولین دکمه‌ی جعبه است ولی تمرکز باید روی خود کنش‌ها بنشیند
+    // The X is the box's first button, but focus must land on the actions themselves
     // focusPrimary: the game-over dialog focused Share, so Enter shared instead
     // of playing again (#210). It is opt-in because a confirm's primary button
     // is often "start over", and Enter must not wipe a game by default.
@@ -5310,7 +4553,7 @@
         { label: o.okLabel || Chogan.t('confirm'), kind: o.danger ? 'danger' : 'primary',
           onClick: function () { done = true; if (o.onOk) o.onOk(); } }
       ],
-      // بستن با Escape یا کلیک بیرون هم یعنی انصراف
+      // Closing with Escape or an outside click also means cancel
       onClose: function () { if (!done && o.onCancel) o.onCancel(); }
     });
   };
@@ -5718,14 +4961,14 @@
     });
   };
 
-  // آموزش دو سه صفحه‌ای بار اول. بعداً از دکمه‌ی راهنما در دسترس است.
+  // A two- or three-page tutorial the first time. Later it is available from the help button.
   ui.tutorial = function (pages, onDone, onClose) {
     var i = 0;
     var art = el('div', { class: 'ch-tut__art' });
     var h = el('h2', { class: 'ch-center' });
     var p = el('p', { class: 'ch-dim ch-center' });
     var dots = el('div', { class: 'ch-tut__dots' });
-    var nextBtn = null, leftBtn = null;   // بعد از ساخته شدن پنجره از دکمه‌های خودش گرفته می‌شود
+    var nextBtn = null, leftBtn = null;   // once the dialog is built it is taken from its own buttons
     function done() { m.close(); if (onDone) onDone(); }
     // The cards only went forward, so a player who tapped Next too soon could not
     // read the last card again (#598): past the first card the left button goes
@@ -6387,7 +5630,7 @@
 
   Chogan.ui = ui;
 
-  /* ================================================ ناوبری و چرخه‌ی عمر */
+  /*  ================================================ Navigation and lifecycle  */
 
   var NAV_KEY = 'chogan.nav';
   var SHORTCUT_KEY = 'chogan.shortcut';
@@ -6399,7 +5642,7 @@
     } catch (e) { return null; }
   }
 
-  // منو قبل از رفتن به بازی این را می‌گذارد تا بازگشت بداند تاریخچه دارد.
+  // The menu sets this before opening a game so Back knows there is history.
   // A game opened from the menu afterwards is part of the app again, not a shortcut (#214)
   Chogan.markNav = function () { ss(NAV_KEY, 'menu'); ss(SHORTCUT_KEY, ''); };
 
@@ -6427,8 +5670,8 @@
   // one resume for each pause: a return can be reported twice (visibility and pageshow), and
   // running a hook again would schedule a game's next move twice
   var resumeDone = false;
-  function firePause() { resumeDone = false; clockStop(); if (restoredElsewhere()) return; for (var i = 0; i < pauseHooks.length; i++) { try { pauseHooks[i](); } catch (e) { /* یکی خراب بود بقیه بمانند */ } } }
-  function fireResume() { if (resumeDone) return; resumeDone = true; clockGo(); for (var i = 0; i < resumeHooks.length; i++) { try { resumeHooks[i](); } catch (e) { /* همان */ } } }
+  function firePause() { resumeDone = false; clockStop(); if (restoredElsewhere()) return; for (var i = 0; i < pauseHooks.length; i++) { try { pauseHooks[i](); } catch (e) { /*  same  */ } } }
+  function fireResume() { if (resumeDone) return; resumeDone = true; clockGo(); for (var i = 0; i < resumeHooks.length; i++) { try { resumeHooks[i](); } catch (e) { /*  same  */ } } }
 
   // The game clock kept running while the player read the rules (#1366). Help and tips now stop
   // the game the way the background does; coming back from the background with them still open
@@ -6463,7 +5706,7 @@
     if (Chogan.onRestore) Chogan.onRestore();
   });
 
-  /* ==================================================== پوسته‌ی بازی */
+  /*  ==================================================== Game shell  */
 
   Chogan.game = function (cfg) {
     originGame = cfg.id;
@@ -6477,17 +5720,17 @@
     // a card game opts in, so its flights follow the card speed setting (#425)
     if (cfg.cardSpeed) Chogan.cards.paced = true;
 
-    // عنوان تب هم اسم بازی و اسم اپ را نشان می‌دهد؛ در HTML فارسی نوشته شده
-    // و باید با زبان عوض شود. applyLang بعد از هر تغییر زبان صدایش می‌زند.
+    // The tab title shows the game name and the app name; it is written in Persian in the HTML
+    // and must change with the language. applyLang calls it after every language change.
     Chogan.pageTitle = function () {
       var n = (cfg.name && (cfg.name[state.settings.lang] || cfg.name.en || cfg.name.fa)) || '';
       return n ? (n + ' — ' + Chogan.t('appName')) : Chogan.t('appName');
     };
     Chogan.applyLang();
 
-    // چالش روزانه و بازی عادی دو نشست جدا هستند و نباید روی هم بنویسند.
-    // قبلاً هر دو کلید 'session' را می‌گرفتند، پس باز کردن روزانه بازی
-    // نیمه‌کاره را پاک می‌کرد و خود روزانه هم هیچ‌وقت ادامه نمی‌شد.
+    // The daily challenge and a normal game are two separate sessions and must not write over each other.
+    // Both used to take the 'session' key, so opening the daily wiped the
+    // half-finished game and the daily itself never resumed.
     var slot = (function () {
       try {
         var d = new URLSearchParams(location.search).get('daily');
@@ -6505,7 +5748,7 @@
     })();
 
     var title = el('div', { class: 'ch-gamebar__title ch-grow', text: cfg.name[state.settings.lang] || cfg.name.en || cfg.name.fa });
-    // بازگشت در راست‌چین رو به راست است، مثل پیکان‌های منو (#107)
+    // In right-to-left the Back arrow points right, like the menu arrows (#107)
     var backBtn = el('button', { class: 'ch-iconbtn ch-iconbtn--plain', type: 'button', 'aria-label': Chogan.t('back') }, [Chogan.icon(Chogan.isRtl() ? 'forward' : 'back', 22)]);
     backBtn.addEventListener('click', function () { Chogan.feedback('tap'); ctx.save(); Chogan.back(); });
     // #1596: Back on the bar presses this button; a shortcut's game has none
@@ -6562,7 +5805,7 @@
     });
 
     var bar = el('header', { class: 'ch-gamebar' }, standalone ? [title] : [backBtn, title]);
-    // در نوار بازی هم هست چون ناوبری بین منو و بازی تمام‌صفحه را می‌بندد
+    // It is also in the game bar because navigation between menu and game closes fullscreen
     var fsBtn = Chogan.fullscreen.button('ch-iconbtn--plain');
     var main = el('main', { class: 'ch-gamemain' + (cfg.scroll ? ' ch-gamemain--scroll' : '') });
     var root = el('div', { class: 'ch-gameroot' + (cfg.rail ? ' ch-gameroot--rail' : '') }, [bar, main]);
@@ -6586,7 +5829,7 @@
       num: Chogan.num,
 
       mount: function () {
-        // آخر از همه اضافه می‌شود تا بعد از دکمه‌های خود بازی بنشیند
+        // Added last so it sits after the game's own buttons
         // #1821: this game's awards, one tap from the game bar. The window pauses the game like
         // help does; the texts come with lib/awards.js, so the list waits for them.
         var mine = Chogan.achievements.all.filter(function (d) { return Chogan.achievements.game(d.id) === cfg.id; });
@@ -6626,7 +5869,7 @@
 
       setTitle: function (txt) { title.textContent = txt; },
 
-      // نمایشگر عددی داخل سربرگ
+      // Numeric display inside the header
       stat: function (key, label) {
         var b = el('b', { text: Chogan.num(0) });
         var box = el('div', { class: 'ch-gamebar__stat' }, [b, el('span', { text: label })]);
@@ -6662,7 +5905,7 @@
         return b;
       },
 
-      /* ---- ذخیره‌ی خودکار: بازی نیمه‌کاره هیچ‌وقت نمی‌سوزد ---- */
+      /*  ---- Autosave: a half-played game is never lost ----  */
       autosave: function (fn) { saveFn = fn; },
       save: function () {
         if (!saveFn) return;
@@ -6673,13 +5916,13 @@
         if (s && s.keep) { if (s.inProgress) hideResultBtn(); return; }
         if (s && s.inProgress !== false) {
           store.set(slot, Object.assign({ inProgress: true, at: Date.now() }, s));
-          hideResultBtn(); // دور تازه شروع شده، دکمه‌ی نتیجه‌ی قبلی دیگر معنی ندارد
+          hideResultBtn(); // A new round has started; the previous result button no longer means anything
         } else store.remove(slot);
       },
       loadSave: function () { return store.get(slot, null); },
       clearSave: function () { store.remove(slot); },
 
-      /* ---- آموزش و راهنما ---- */
+      /*  ---- Tutorial and help ----  */
       tutorialIfNew: function (pages) {
         if (store.get('tutSeen', false)) return false;
         readingOpen();
@@ -6689,7 +5932,7 @@
       showTutorial: function (pages) { readingOpen(); ui.tutorial(pages, function () { store.set('tutSeen', true); }, readingClosed); },
       showHelp: function (rows) { readingOpen(); ui.help(Chogan.t('help'), rows, readingClosed); },
 
-      /* ---- پایان یک دور ---- */
+      /*  ---- End of a round ----  */
       // o.wait: the round is recorded at once and only its dialog comes that many ms later, so a
       // last move can be seen. A game that delayed the whole call lost the result to a reload (#1986)
       finish: function (o) {
@@ -6765,8 +6008,8 @@
         // againLabel: the primary button says what it does, e.g. "Next level"
         if (o.onAgain) actions.push({ label: o.againLabel || Chogan.t('again'), kind: 'primary', onClick: o.onAgain });
 
-        // بستن با ضربدر تخته را همان‌طور که تمام شد نشان می‌دهد؛ دکمه‌ی «نتیجه»
-        // در نوار بالا می‌ماند تا هر وقت خواست همین پنجره را برگرداند.
+        // Closing with X shows the board exactly as it ended; the "Result" button
+        // stays in the top bar so the player can bring this dialog back whenever they want.
         reopenResult = function () {
           return (shown = ui.modal({
             title: o.title || (o.won ? Chogan.t('won') : Chogan.t('finished')),
@@ -6856,10 +6099,10 @@
       return row;
     }
 
-    // ذخیره‌ی خودکار روی مکث و بستن صفحه
+    // Autosave on pause and page close
     Chogan.onPause(function () { ctx.save(); });
 
-    // موسیقی و بازخورد
+    // Music and feedback
     if (cfg.mood) {
       var startMusic = function () { audioApi.music(cfg.mood); };
       if (audioReady) startMusic(); else Chogan.afterUnlock(startMusic);
@@ -6867,21 +6110,21 @@
     return ctx;
   };
 
-  /* ================================================ راه‌اندازی صفحه */
+  /*  ================================================ Page startup  */
 
   var unlockHooks = [];
   var unlockedOnce = false;
-  // بعد از اولین لمس، کالبک تازه باید فوری اجرا شود نه اینکه در آرایه‌ای
-  // که دیگر خوانده نمی‌شود گم شود.
+  // After the first touch a new callback must run at once, not get lost in an array
+  // that is no longer read.
   Chogan.afterUnlock = function (fn) {
-    if (unlockedOnce) { try { fn(); } catch (e) { /* یکی خراب بود بقیه بمانند */ } return; }
+    if (unlockedOnce) { try { fn(); } catch (e) { /*  same  */ } return; }
     unlockHooks.push(fn);
   };
 
   function unlockAudioOnce() {
     unlockedOnce = true;
     audioApi.unlock();
-    for (var i = 0; i < unlockHooks.length; i++) { try { unlockHooks[i](); } catch (e) { /* بی‌خیال */ } }
+    for (var i = 0; i < unlockHooks.length; i++) { try { unlockHooks[i](); } catch (e) { /*  ignore  */ } }
     unlockHooks = [];
     document.removeEventListener('pointerdown', unlockAudioOnce);
     document.removeEventListener('keydown', unlockAudioOnce);
@@ -6907,7 +6150,7 @@
 
   Chogan.boot = function (o) {
     o = o || {};
-    // صفحه‌ی منو. صفحه‌ی بازی خودش در Chogan.game عنوان دقیق‌ترش را می‌گذارد.
+    // The menu page. A game page sets its more precise title in Chogan.game.
     if (!Chogan.pageTitle) Chogan.pageTitle = function () { return Chogan.t('appName'); };
     Chogan.applyLang();
     Chogan.applyPattern();
@@ -6937,13 +6180,13 @@
       else if (mq.addListener) mq.addListener(onch);
     }
     if (o.sw) Chogan.installOffer(global);
-    // سرویس‌ورکر فقط برای نسخه‌ی وب و فقط از صفحه‌ی منو ثبت می‌شود.
-    // داخل اپ اندروید فایل‌ها از قبل محلی‌اند و لایه‌ی کش لازم نیست.
+    // The service worker is registered only for the web build and only from the menu page.
+    // Inside the Android app the files are already local and no cache layer is needed.
     if (o.sw && !global.Capacitor && 'serviceWorker' in global.navigator &&
         (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       var sw = global.navigator.serviceWorker;
-      // نصب اول کنترل‌کننده ندارد؛ عوض شدنِ کنترل‌کننده‌ی موجود یعنی نسخه‌ی
-      // تازه جا افتاده و صفحه باید یک بار از نو بار شود.
+      // A first install has no controller; a changed existing controller means a new
+      // version has landed and the page must reload once.
       var hadController = !!sw.controller, reloading = false, offered = false;
       var reload = function () {
         if (reloading) return;
@@ -6957,7 +6200,7 @@
       var U = Chogan.updates, regOk, regFail;
       var apply = function (worker) {
         worker.postMessage({ type: 'skipWaiting' });
-        // اگر به هر دلیل کنترل‌کننده عوض نشد، دست کاربر خالی نماند
+        // if for any reason the controller did not change, the player is not left empty-handed
         setTimeout(reload, 2500);
       };
       var offer = function (worker) {
@@ -6977,20 +6220,20 @@
             var w = reg.installing;
             if (!w) return;
             w.addEventListener('statechange', function () {
-              // نصب تمام شده و کنترل‌کننده‌ای هم هست: این یک آپدیت است، نه نصب اول
+              // installation finished and a controller exists: this is an update, not a first install
               if (w.state === 'installed') U.found(w);
             });
           });
           reg.update();
-          // یک تب می‌تواند روزها باز بماند. هر بار برگشتن به صفحه دوباره می‌پرسیم،
-          // ولی نه بیشتر از هر پنج دقیقه یک بار.
+          // A tab can stay open for days. We ask again on every return to the page,
+          // but no more than once every five minutes.
           var last = Date.now();
           document.addEventListener('visibilitychange', function () {
             if (document.hidden || offered || Date.now() - last < 300000) return;
             last = Date.now();
             reg.update();
           });
-        }).catch(function (e) { regFail(e); /* بدون سرویس‌ورکر هم اپ کار می‌کند */ });
+        }).catch(function (e) { regFail(e); /*  the app works without a service worker too  */ });
       });
     }
     return Chogan;
@@ -7516,7 +6759,7 @@
     fileName: function (d) { return 'chogan-progress-' + dateKey(d) + '.json'; }
   };
 
-  /* ------------------------------------------------------- کمکی‌ها */
+  /*  ------------------------------------------------------- Helpers  */
 
   Chogan.flag = function (cc) {
     if (!cc || cc.length !== 2) return '';
@@ -7545,11 +6788,11 @@
     return !!(s && s.inProgress);
   };
 
-  // کلید برگرداندن، یک جا برای همه‌ی بازی‌ها: U یا Ctrl+Z (روی مک Cmd+Z).
-  // بیشتر بازی‌ها فقط U را می‌شناختند (#111). با چیدمان فارسی e.key می‌شود «ع» یا
-  // «ظ»، پس وقتی کلید حرف لاتین نیست جای فیزیکی‌اش (e.code) ملاک است.
-  // Ctrl+Shift+Z در بیشتر برنامه‌ها «دوباره انجام بده» است و برنمی‌گرداند.
-  // A letter shortcut on any layout (#341). On the Persian layout F types «ب», so
+  // The undo key, in one place for every game: U or Ctrl+Z (Cmd+Z on Mac).
+  // Most games knew only U (#111). On a non-Latin keyboard layout e.key is not a Latin letter,
+  // so its physical position (e.code) decides.
+  // In most apps Ctrl+Shift+Z is redo, not undo.
+  // A letter shortcut on any layout (#341). On a non-Latin layout F types a non-Latin letter, so
   // comparing e.key with 'f' never matched. The physical key (e.code) counts only
   // when the typed character is not a Latin letter, so AZERTY's q key is not A.
   Chogan.keyIs = function (e, letter) {
@@ -7561,7 +6804,7 @@
   // #1822: F toggles fullscreen on the menu and in games (a Chromebook has no F11). Games
   // that type letters or own the F key stay out, or typing an F would flip the window: the
   // list is by game folder, and an unlisted game that ever claims F with preventDefault is
-  // left alone too. Same letter test as the other shortcuts (#341, the Persian layout types ب).
+  // left alone too. Same letter test as the other shortcuts (#341, non-Latin layouts type non-Latin letters).
   var F_KEY_OFF = ['chess', 'corners', 'fiveletters', 'flood', 'minesweeper', 'petals', 'tangram',
     'wordfall', 'hamlet', 'piano', 'crossword', 'morse', 'wordsearch'];
   Chogan.fullscreenKey = function (e) {
@@ -7580,7 +6823,7 @@
   // bubble phase on window: a game's own handler on document runs first and can claim F
   global.addEventListener('keydown', function (e) { Chogan.fullscreenKey(e); });
 
-  // #1715: «?» (also the Persian «؟») and F1 open the game's help once, from here, so no game
+  // #1715: "?" (also the Persian question-mark key) and F1 open the game's help once, from here, so no game
   // copies it. The game bar's help button is the one thing every game already has; the key
   // clicks it. A window already open keeps the key (Escape closes it), and typing in a field
   // is left alone, or a «?» in a name box would pop the rules up.
@@ -7636,7 +6879,7 @@
   // the Android app ships with (#659). Empty when neither is a valid time.
   Chogan.builtAt = [global.APP_DEPLOYED_AT, global.APP_RELEASED].filter(function (v) { return !!parseWhen(v); })[0] || '';
 
-  // برای تست‌های خودکار در نود
+  // For the automated Node tests
   if (typeof module !== 'undefined' && module.exports) module.exports = Chogan;
   global.Chogan = Chogan;
 })(typeof window !== 'undefined' ? window : globalThis);

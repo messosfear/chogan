@@ -1,97 +1,23 @@
 /* ===========================================================================
-   چوگان — سیستم طراحی مشترک
-   همه‌ی صفحه‌ها و بازی‌ها فقط از توکن‌های همین فایل استفاده می‌کنند.
-   هیچ رنگ یا اندازه‌ی خامی داخل بازی‌ها نوشته نمی‌شود.
+   Chogan — shared design system
+   Every screen and game uses only the tokens in this file.
+   No raw colour or size is written inside games.
    =========================================================================== */
 
 @font-face {
-  font-family: 'Vazirmatn';
-  src: url('../fonts/vazirmatn-variable.woff2') format('woff2-variations'),
-       url('../fonts/vazirmatn-variable.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* Latin letters from Nunito, under the same family name, so every `font: … Vazirmatn`
-   in a game's canvas gets it too (#670). The owner found Vazirmatn's Latin (Roboto) plain.
-   Declared after Vazirmatn, so it wins for the characters in its range. The range skips
-   U+200B-200F and U+2060-206F: ZWNJ, ZWJ and bidi marks from another font would split
-   a Persian word's run and break its joining. Its weight, style and stretch must match the
-   Vazirmatn face exactly: Chrome joins two faces into one unicode-range set only when those
-   descriptors are equal, and with Nunito's own `200 1000` it used Nunito alone, so every
-   Persian letter fell back to the system font (0.25.0, owner's phone). */
-@font-face {
-  font-family: 'Vazirmatn';
+  font-family: 'Nunito';
   src: url('../fonts/nunito-latin.woff2') format('woff2-variations'),
        url('../fonts/nunito-latin.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
-  /* Vazirmatn's own line metrics (2100/1100 of 2048), so a line of English is as tall as before */
-  ascent-override: 102.54%;
-  descent-override: 53.71%;
-  line-gap-override: 0%;
-  unicode-range: U+0020-007E, U+00A0-024F, U+1E00-1EFF, U+2010-205E, U+20AC, U+2122, U+2212;
 }
 
-/* Hindi (#856): neither Vazirmatn nor Nunito has Devanagari, and Linux and ChromeOS often
-   have no system font for it, so the basic Devanagari block of Noto Sans Devanagari
-   (OFL, weights 400-800, every conjunct of those letters kept) ships beside them. Same
-   family and the same descriptors as the faces above, for the reason given there. A page
-   loads it only when it shows Devanagari; the service worker keeps it for offline use.
-   Vazirmatn's line metrics again,
-   so a Hindi line is as tall as a Persian or English one. */
-@font-face {
-  font-family: 'Vazirmatn';
-  src: url('../fonts/noto-devanagari.woff2') format('woff2-variations'),
-       url('../fonts/noto-devanagari.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-  ascent-override: 102.54%;
-  descent-override: 53.71%;
-  line-gap-override: 0%;
-  unicode-range: U+0900-097F, U+25CC;
-}
-
-/* Russian (#1065): Vazirmatn has no Cyrillic, so Nunito's Cyrillic block (OFL, the same
-   variable font as the Latin one) ships beside it. Same family and descriptors as the faces
-   above, for the reason given there. */
-@font-face {
-  font-family: 'Vazirmatn';
-  src: url('../fonts/nunito-cyrillic.woff2') format('woff2-variations'),
-       url('../fonts/nunito-cyrillic.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-  ascent-override: 102.54%;
-  descent-override: 53.71%;
-  line-gap-override: 0%;
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-}
-
-/* Greek (#1429): neither Vazirmatn nor Nunito has Greek, so the Greek block of Noto Sans
-   (OFL, variable weight) ships beside them. Same family and descriptors as the faces above,
-   for the reason given there; a page loads it only when it shows Greek. */
-@font-face {
-  font-family: 'Vazirmatn';
-  src: url('../fonts/noto-greek.woff2') format('woff2-variations'),
-       url('../fonts/noto-greek.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-  ascent-override: 102.54%;
-  descent-override: 53.71%;
-  line-gap-override: 0%;
-  unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
-}
-
-/* --------------------------------------------------------------- توکن‌ها */
+/*  --------------------------------------------------------------- Tokens  */
 :root {
   color-scheme: light;
 
-  /* پالت پاستلی گرم */
+  /*  Warm pastel palette  */
   --c-bg:          #FBF6EF;
   --c-bg-tint:     #F4EADD;
   --c-surface:     #FFFFFF;
@@ -116,14 +42,14 @@
   --c-bad-soft:    #FAE3E0;
   --c-gold:        #D9A441;
 
-  /* رده‌های لیگ */
+  /*  League tiers  */
   --c-tier-1: #B08050;
   --c-tier-2: #9AA3AB;
   --c-tier-3: #D9A441;
   --c-tier-4: #6BB6C4;
   --c-tier-5: #A57BD1;
 
-  /* شعاع */
+  /*  Radius  */
   --r-xs: 8px;
   --r-sm: 12px;
   --r-md: 18px;
@@ -131,7 +57,7 @@
   --r-xl: 32px;
   --r-pill: 999px;
 
-  /* فاصله */
+  /*  Spacing  */
   --s-1: 4px;
   --s-2: 8px;
   --s-3: 12px;
@@ -140,7 +66,7 @@
   --s-6: 32px;
   --s-7: 48px;
 
-  /* سایه‌ی نرم و گرم */
+  /*  Soft warm shadow  */
   --sh-1: 0 1px 2px rgba(78, 58, 38, .06), 0 2px 6px rgba(78, 58, 38, .05);
   --sh-2: 0 2px 6px rgba(78, 58, 38, .07), 0 8px 20px rgba(78, 58, 38, .07);
   --sh-3: 0 6px 14px rgba(78, 58, 38, .09), 0 18px 40px rgba(78, 58, 38, .10);
@@ -150,8 +76,8 @@
   --sh-lift: 0 1px 2px rgba(60, 40, 20, .22), 0 3px 8px rgba(60, 40, 20, .16);
   --sh-groove: inset 0 1px 3px rgba(60, 40, 20, .16);
 
-  /* تایپوگرافی */
-  --f: 'Vazirmatn', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /*  Typography  */
+  --f: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --fs-xs: 12px;
   --fs-sm: 14px;
   --fs-md: 16px;
@@ -160,14 +86,14 @@
   --fs-2xl: 32px;
   --fs-3xl: 42px;
 
-  /* حرکت */
+  /*  Motion  */
   --t-fast: 120ms;
   --t-mid: 220ms;
   --t-slow: 360ms;
   --ease: cubic-bezier(.2, .8, .3, 1);
   --ease-back: cubic-bezier(.34, 1.56, .64, 1);
 
-  /* چیدمان */
+  /*  Layout  */
   --w-page: 560px;
   --w-wide: 900px;
   --w-home: 1600px;
@@ -194,7 +120,7 @@
 
 :root[data-theme="dark"],
 :root:not([data-theme="light"]) {
-  /* پیش‌فرض روشن است؛ تاریک فقط زیر مدیا یا با انتخاب دستی */
+  /*  Light is the default; dark only via media query or manual choice  */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -377,7 +303,7 @@
   --c-line: #FFFFFF; --c-text: #FFFFFF; --c-text-dim: #FFFFFF; --c-text-faint: #CCCCCC;
 }
 
-/* ------------------------------------------------------------------ پایه */
+/*  ------------------------------------------------------------------ Base  */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
 html, body {
@@ -476,7 +402,7 @@ a  { color: var(--c-accent); text-decoration: none; }
 .ch-grow  { flex: 1; min-width: 0; }
 .ch-wrap  { flex-wrap: wrap; }
 
-/* --------------------------------------------------------------- چیدمان */
+/*  --------------------------------------------------------------- Layout  */
 .ch-page {
   max-width: var(--w-page);
   margin: 0 auto;
@@ -515,7 +441,7 @@ a  { color: var(--c-accent); text-decoration: none; }
   gap: var(--s-3);
   margin-bottom: var(--s-5);
 }
-/* دکمه‌ی تمام‌صفحه کنار سکه‌ها، فقط جایی که مرورگر پشتیبانی می‌کند */
+/*  Fullscreen button beside the coins, only where the browser supports it  */
 .ch-head .ch-iconbtn { flex: none; }
 .ch-head__title { flex: 1; min-width: 0; }
 .ch-head h1 { font-size: var(--fs-2xl); }
@@ -629,7 +555,7 @@ a  { color: var(--c-accent); text-decoration: none; }
 }
 .ch-pbackbtn .ch-pback { width: 20px; border-width: 1px; border-radius: 3px; box-shadow: none; }
 
-/* ----------------------------------------------------------------- کارت */
+/*  ----------------------------------------------------------------- Card  */
 .ch-card {
   background: var(--c-surface);
   border-radius: var(--r-lg);
@@ -652,7 +578,7 @@ button.ch-card { font-family: inherit; }
 }
 .ch-tap:active { transform: scale(.975); box-shadow: var(--sh-1); }
 
-/* کارت بازی */
+/*  Game card  */
 .ch-games { display: grid; gap: var(--s-3); }
 @media (min-width: 620px) { .ch-games { grid-template-columns: 1fr 1fr; } }
 /* On the full-width menu (#1597) two list cards a row were each 700px of mostly empty
@@ -763,7 +689,7 @@ select option:checked { background: var(--c-accent-soft, var(--c-bg-tint)); colo
 .ch-sheet__erase { border-top: 1px solid var(--c-line); padding-top: var(--s-3); margin-bottom: var(--s-2); }
 .ch-sheet__erase p { margin: 0 0 var(--s-2); }
 
-/* --------------------------------------------------------------- نشان‌ها */
+/*  --------------------------------------------------------------- Badges  */
 .ch-badge {
   /* games use a <button> for the mode badge; without these it keeps the browser's raised border and font */
   border: 0;
@@ -800,7 +726,7 @@ button.ch-badge::after,
    of a phone (#693) */
 .ch-badge.ch-duo  { white-space: normal; text-align: center; max-width: 100%; line-height: 1.4; padding: 4px 12px; border-radius: var(--r-md); }
 
-/* ----------------------------------------------------------------- دکمه */
+/*  ----------------------------------------------------------------- Button  */
 .ch-btn {
   font: inherit;
   font-weight: 700;
@@ -837,7 +763,7 @@ button.ch-badge::after,
 
 .ch-btn__ripple { position: relative; overflow: hidden; }
 
-/* --------------------------------------------------------- نوار ناوبری */
+/*  --------------------------------------------------------- Navigation bar  */
 /* A floating, rounded bar with room around it (#559): edge to edge it stretched
    across a whole tablet. It is centred by its physical left, so it sits in the
    middle in both reading directions. */
@@ -978,7 +904,7 @@ html.ch-edge body:not(.ch-noscroll)::after {
    so the strip lay over the page as a ribbon with nothing in it (#1205) */
 html.ch-edge.ch-immersive body:not(.ch-noscroll)::after { content: none; }
 
-/* ------------------------------------------------- سربرگ داخل بازی‌ها */
+/*  ------------------------------------------------- In-game header  */
 .ch-gamebar {
   display: flex;
   align-items: center;
@@ -1054,7 +980,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 .ch-gamebar__title {
   font-weight: 800;
   font-size: var(--fs-md);
-  /* بدون این، نام بازی روی عددهای سربرگ سرریز می‌کرد */
+  /*  Without this the game name overflowed onto the header numbers  */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1102,14 +1028,14 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 .ch-afterbar .ch-btn { gap: 6px; }
 /* "See the board" in the result window (#315) */
 .ch-seeboard { display: flex; gap: 6px; margin: var(--s-3) auto 0; }
-/* کلاس‌های خودمان display می‌گذارند و بر [hidden] مرورگر می‌چربند */
+/*  Our own classes set display and override the browser's [hidden]  */
 [hidden] { display: none !important; }
 .ch-iconbtn[aria-pressed="true"] { background: var(--game-soft, var(--c-accent-soft)); color: var(--game, var(--c-accent)); }
 
-/* روی صفحه‌های باریک، سربرگ بازی جا کم می‌آورد: دکمه‌ی بازگشت، نام بازی،
-   دو سه عدد و دو سه دکمه. اول فضا را از عددها و فاصله‌ها می‌گیریم، و زیر
-   ۳۶۰ پیکسل نام بازی کلاً کنار می‌رود — بریدنش به «س…» از نشان ندادنش بدتر
-   است، و کاربر همین الان از منو آمده و می‌داند کدام بازی را باز کرده. */
+On narrow screens the game header runs out of room: Back button, game name,
+   two or three numbers and two or three buttons. We take space from the numbers and gaps first, and below
+   360px the game name goes entirely — cutting it to "G…" is worse than not showing
+   it, and the player has just come from the menu and knows which game they opened.
 @media (max-width: 420px) {
   .ch-gamebar { gap: 4px; }
   .ch-gamebar__stat { min-width: 38px; }
@@ -1127,7 +1053,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
   .ch-iconbtn { width: 40px; height: 40px; }
 }
 
-/* پوسته‌ی صفحه‌ی بازی */
+/*  Game page shell  */
 /* top/right/bottom/left, never the inset shorthand: WebViews older than Chrome 87 drop
    it, so this box shrank to its content and every board came out tiny or off to one
    side (#790, Android 8.1). The same holds in every game's CSS. */
@@ -1248,7 +1174,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 }
 .ch-nocq .ch-gamemain.ch-wide .ch-split .ch-above { order: 0; }
 
-/* ---------------------------------------------------------------- سکه */
+/*  ---------------------------------------------------------------- Coins  */
 .ch-coin {
   display: inline-flex;
   align-items: center;
@@ -1264,7 +1190,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 [dir="rtl"] .ch-coin { padding: 4px 8px 4px 12px; }
 .ch-coin svg { width: 18px; height: 18px; }
 
-/* --------------------------------------------------------------- سوییچ */
+/*  --------------------------------------------------------------- Switch  */
 .ch-switch {
   position: relative;
   width: 52px; height: 32px;
@@ -1315,12 +1241,12 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 .ch-pad__btn--left svg { transform: rotate(-90deg); }
 .ch-pad__btn--right svg { transform: rotate(90deg); }
 
-/* -------------------------------------------------------------- فهرست */
+/*  -------------------------------------------------------------- List  */
 .ch-list { display: flex; flex-direction: column; }
 .ch-item {
   display: flex;
   align-items: center;
-  /* کنترل سه‌گزینه‌ای روی صفحه‌ی ۳۲۰ پیکسلی از کارت بیرون می‌زد و برچسب را می‌برید */
+  /*  The three-option control stuck out of the card on a 320px screen and cut the label  */
   flex-wrap: wrap;
   gap: var(--s-3);
   padding: var(--s-3) var(--s-1);
@@ -1328,7 +1254,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
   border-bottom: 1px solid var(--c-line);
 }
 .ch-item:last-child { border-bottom: 0; }
-/* حداقل عرض برچسب، وگرنه به جای شکستن خط، برچسب له می‌شود */
+/*  Minimum label width, otherwise the label is squashed instead of wrapping  */
 .ch-item__label { flex: 1 1 auto; min-width: 5em; font-weight: 600; }
 .ch-item > .ch-seg { flex: 0 0 auto; margin-inline-start: auto; max-width: 100%; }
 .ch-item__hint { font-size: var(--fs-xs); color: var(--c-text-faint); font-weight: 400; }
@@ -1360,7 +1286,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
   border: 0;
   background: none;
   font: inherit;
-  /* با سه زبان، برچسب داخل دکمه وسط کلمه می‌شکست */
+  /*  With three languages the label broke in the middle of a word inside the button  */
   white-space: nowrap;
   font-size: var(--fs-sm);
   font-weight: 700;
@@ -1412,8 +1338,8 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
   }
   :root[data-theme="dark"] .ch-btn--soft { background: color-mix(in srgb, var(--game, var(--c-accent)) 14%, transparent); }
 }
-/* با چهار زبان، انتخاب زبان در ۳۲۰ پیکسل از کارت بیرون می‌زد و «Deutsch» بریده
-   می‌شد (#121). فقط روی صفحه‌ی خیلی باریک فاصله‌ی داخل دکمه کم می‌شود. */
+With four languages the language picker stuck out of the card at 320px and "Deutsch" was cut
+   (#121). Only on very narrow screens does the padding inside the button shrink.
 @media (max-width: 360px) {
   .ch-seg button { padding-left: 9px; padding-right: 9px; }
 }
@@ -1429,15 +1355,8 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 .ch-seg--wrap button { flex: 1 1 auto; }
 /* 38px rows 6px apart, or each row's 44px hit area lies over the one above (#1658) */
 .ch-seg--wrap { row-gap: 6px; }
-/* Five languages still wrapped at every phone width with the 16px side padding,
-   leaving Español alone on a second row (#291). Narrow padding kept them on one
-   row; the sixth, Polski, then sat alone below (#542), so a phone shows two even
-   rows of three. With Arabic, Hindi and Russian (#855, #856, #1065) it is two rows of
-   five at every width: one row of ten overflowed the Profile dialog on a desktop.
-   Eleven (#1152): the fixed five columns were narrower than Español and Русский on a
-   phone, so the first column ran out of the picker and the page scrolled sideways at
-   360px. Columns are now as many as fit at the widest label (Português) and never
-   narrower, so a twelfth language only adds a row. */
+/* Language picker columns: as many as fit at the widest label and never narrower,
+   so adding a language later only adds a row. */
 /* min() is Chrome 79: older WebViews dropped the whole line and the grid fell to one column of
    full-width buttons (#1622), so the same columns are written first without it. */
 .ch-seg.ch-langs {
@@ -1479,7 +1398,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 .ch-swatch[aria-pressed="true"] { border-color: var(--c-accent); box-shadow: 0 0 0 2px var(--c-accent); }
 .ch-swatch:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
 
-/* ------------------------------------------------------------ پیمایه */
+/*  ------------------------------------------------------------ Progress bar  */
 .ch-bar {
   height: 10px;
   border-radius: var(--r-pill);
@@ -1493,7 +1412,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
   transition: width var(--t-slow) var(--ease);
 }
 
-/* ------------------------------------------------------- پنجره و شیت */
+/*  ------------------------------------------------------- Dialog and sheet  */
 .ch-scrim {
   position: fixed;
   top: 0; right: 0; bottom: 0; left: 0;
@@ -1535,13 +1454,13 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 .ch-modal__head .ch-iconbtn { flex: none; width: 34px; height: 34px; margin-top: -2px; }
 .ch-modal__head .ch-iconbtn svg { width: 20px; height: 20px; }
 .ch-modal h2 { margin-bottom: var(--s-2); }
-/* Equal-width buttons broke longer labels in two («مرحله‌ی / بعد», #242): a label stays
+Equal-width buttons broke longer labels in two ("step / next", #242): a label stays
    on one line, buttons grow to share a row, and wrap to a new row when they do not fit */
 .ch-modal__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-5); }
 .ch-modal__actions .ch-btn { flex: 1 1 auto; white-space: nowrap; padding-left: var(--s-4); padding-right: var(--s-4); }
 
-/* ------------------------------------------------------------- اعلان */
-/* نوار آپدیت، بالای نوار پایین صفحه */
+/*  ------------------------------------------------------------- Toast  */
+/*  Update bar, above the bottom bar  */
 .ch-update {
   position: fixed;
   left: var(--s-3); right: var(--s-3);
@@ -1603,7 +1522,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 .ch-toast__t { font-weight: 800; font-size: var(--fs-sm); line-height: 1.4; }
 .ch-toast__s { font-size: var(--fs-xs); color: var(--c-text-dim); line-height: 1.4; }
 
-/* ----------------------------------------------------------- کانفتی */
+/*  ----------------------------------------------------------- Confetti  */
 .ch-confetti {
   position: fixed;
   top: 0; right: 0; bottom: 0; left: 0;
@@ -1613,7 +1532,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 /* the shared particle layer of Chogan.ui.burst (#398): above the board, below dialogs */
 .ch-fx { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50; pointer-events: none; }
 
-/* ------------------------------------------------------------ حرکت */
+/*  ------------------------------------------------------------ Motion  */
 @keyframes ch-fade { from { opacity: 0; } }
 @keyframes ch-pop  { from { opacity: 0; transform: scale(.9) translateY(12px); } }
 @keyframes ch-drop { from { opacity: 0; transform: translateY(-18px); } }
@@ -1658,9 +1577,9 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
   transition-duration: .001ms !important;
 }
 
-/* ------------------------------------------------------------- تقویم */
-/* minmax(0, …): با پانزده بازی، ردیف نقطه‌های هر روز ستون را تا ۱۱۵ پیکسل پهن
-   می‌کرد و تقویم در گوشی ۳۹۰ پیکسلی ۸۷۴ پیکسل می‌شد (#123). */
+/*  ------------------------------------------------------------- Calendar  */
+minmax(0, …): with fifteen games, the row of day dots pushed each column out to 115px
+   and the calendar reached 874px on a 390px phone (#123).
 .ch-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .ch-cal__dow {
   text-align: center;
@@ -1695,13 +1614,13 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 .ch-day--future { opacity: .35; cursor: default; }
 .ch-day--today { box-shadow: inset 0 0 0 2px var(--c-accent); }
 .ch-day--done { background: var(--c-good-soft); color: var(--c-good); }
-/* پنج ستون ثابت: پانزده بازی سه ردیف مرتب می‌شود و در ۳۲۰ پیکسل هم در خانه جا دارد */
+/*  Fixed five columns: fifteen games make three tidy rows and fit in 320px  */
 .ch-day__dots { display: grid; grid-template-columns: repeat(5, 4px); justify-content: center; gap: 2px; max-width: 100%; }
 .ch-day__dot { width: 4px; height: 4px; border-radius: 50%; background: var(--c-text-faint); opacity: .35; }
 .ch-day__dot--on { opacity: 1; }
 .ch-day__count { font-size: 10px; color: var(--c-text-dim); }
 
-/* --------------------------------------------------------------- لیگ */
+/*  --------------------------------------------------------------- League  */
 .ch-tier {
   display: flex;
   align-items: center;
@@ -1738,7 +1657,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 /* the player's own row under Play's top ten (chogan-plus#20) */
 .ch-rank--gap { justify-content: center; padding-top: var(--s-1); padding-bottom: var(--s-1); color: var(--c-text-faint); }
 
-/* --------------------------------------------------------- دستاوردها */
+/*  --------------------------------------------------------- Awards  */
 .ch-achs { display: grid; grid-template-columns: repeat(auto-fill, minmax(94px, 1fr)); gap: var(--s-3); }
 .ch-ach {
   text-align: center;
@@ -1790,7 +1709,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
   .ch-achbox > .ch-achgroup:not(.ch-achgroup--app) .ch-achs--list { grid-template-columns: 1fr; }
 }
 
-/* ----------------------------------------------------------- آماره‌ها */
+/*  ----------------------------------------------------------- Stats  */
 .ch-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--s-3); }
 /* Four boxes never split 3 + 1 (#664): two by two on a phone, one row when all four fit */
 .ch-stats--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1816,7 +1735,7 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 .ch-week__h { font-size: var(--fs-xs); color: var(--c-text-dim); }
 .ch-week__l { color: var(--c-text-dim); font-weight: 600; }
 
-/* ------------------------------------------------------------- خالی */
+/*  ------------------------------------------------------------- Empty  */
 .ch-empty {
   text-align: center;
   padding: var(--s-6) var(--s-4);
@@ -1824,9 +1743,9 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 }
 .ch-empty svg { width: 92px; height: 92px; margin-bottom: var(--s-3); }
 
-/* --------------------------------------------------- خوشامدگویی اول */
-/* صفحه‌ی اولین اجرا. عمداً جدا از .ch-tut است چون آموزش داخل بازی یک
-   پنجره‌ی کوچک است و این یک صفحه‌ی تمام‌قد با گام‌های قابل افزودن. */
+/*  --------------------------------------------------- First-run welcome  */
+The first-run page. Deliberately separate from .ch-tut because the in-game tutorial is a
+   small dialog and this is a full-height page with steps that can be added.
 .ch-welcome {
   position: fixed;
   top: 0; right: 0; bottom: 0; left: 0;
@@ -1904,14 +1823,14 @@ html[data-slimbar] .ch-gamebar__title { color: transparent; user-select: none; }
 }
 .ch-field:focus { outline: 2px solid var(--c-accent); outline-offset: 1px; }
 
-/* ------------------------------------------------------------ آموزش */
+/*  ------------------------------------------------------------ Tutorial  */
 .ch-tut { text-align: center; touch-action: pan-y; user-select: none; } /* #598: sideways swipes turn the card */
 .ch-tut__art { width: 100%; max-width: 260px; margin: 0 auto var(--s-4); display: block; }
 .ch-tut__dots { display: flex; justify-content: center; gap: 6px; margin-top: var(--s-4); }
 .ch-tut__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c-surface-3); transition: all var(--t-mid) var(--ease); }
 .ch-tut__dot--on { background: var(--c-accent); width: 22px; border-radius: var(--r-pill); }
 
-/* --------------------------------------------------------- دسکتاپ */
+/*  --------------------------------------------------------- Desktop  */
 @media (min-width: 900px) {
   :root { --fs-3xl: 48px; }
 }
